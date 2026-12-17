@@ -51,7 +51,7 @@
           TABLES.forEach(function (t, i) { mem[t] = loaded[i].docs.map(function (d) { return d.data(); }); });
           persistent = true;
         }
-        session = { user: { id: uid || 'local', email: 'voce@teste.local' }, access_token: 'teste' };
+        session = { user: { id: uid || 'local', email: 'voce@teste.local', email_confirmed: !OPT.pending }, access_token: 'teste' };
         if (!mem.profiles.some(function (p) { return p.id === session.user.id; })) {
           var prof = { id: session.user.id, display_name: (me && me.name) || 'Você', created_at: new Date().toISOString() };
           mem.profiles.push(prof); persist('profiles', prof);
@@ -61,7 +61,7 @@
       persistent = false;
       warn('Não consegui acessar o armazenamento do Claude — os dados desta sessão somem ao recarregar.');
     }
-    if (!session) session = { user: { id: 'local', email: 'voce@teste.local' }, access_token: 'teste' };
+    if (!session) session = { user: { id: 'local', email: 'voce@teste.local', email_confirmed: !OPT.pending }, access_token: 'teste' };
     if (!persistent) {
       warn('Modo temporário: os dados somem ao recarregar a página.');
       if (!mem.profiles.length) mem.profiles.push({ id: 'local', display_name: 'Você', must_change_password: !!OPT.mustChange, approved: !OPT.pending });
@@ -314,6 +314,12 @@
       return { data: { subscription: { unsubscribe: function () {} } } };
     },
     signOut: async function () { var s = session; session = null; if (authCb) authCb('SIGNED_OUT', null); session = s; },
+    resendConfirmation: async function () { window.__mockResends = (window.__mockResends || 0) + 1; return { data: { sent: true, email: session.user.email }, error: null }; },
+    confirmEmail: async function (token) {
+      if (token !== 'confirmacao-valida-0123456789abcdefghijklmnopqrs') return { data: null, error: { message: 'Link de confirmação inválido.' } };
+      var pr = mem.profiles.find(function (x) { return x.id === session.user.id; }); if (pr) pr.approved = true;
+      return { data: { confirmed: true, approved: true }, error: null };
+    },
     requestPasswordReset: async function (email) { window.__mockResetRequests = (window.__mockResetRequests || []).concat([email]); return { data: { sent: true }, error: null }; },
     resetPassword: async function (token, password) {
       if (token !== 'token-de-teste-valido-0123456789abcdefghijklmnop') return { data: null, error: { message: 'Este link expirou ou já foi usado. Peça um novo em "Esqueci minha senha".' } };

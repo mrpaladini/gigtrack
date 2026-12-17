@@ -65,10 +65,16 @@ Hostinger (nada de serviço externo):
 
 | Quando | Para quem |
 | --- | --- |
-| Alguém cria uma conta | `ADMIN_NOTIFY_EMAIL` (hoje `contato@gigtrack.com.br`) e admins com e-mail de verdade |
+| Alguém cria uma conta | a pessoa: link **Confirmar meu e-mail** (vale 48 h) — confirmou, a conta é liberada na hora |
+| Alguém cria uma conta | `ADMIN_NOTIFY_EMAIL` (hoje `contato@gigtrack.com.br`) e admins com e-mail de verdade, só como aviso |
 | Um admin libera a conta | a pessoa |
 | "Esqueci minha senha" na tela de login | a pessoa (link vale 1 hora, uso único) |
 
+- **Liberação de contas:** quem confirma o e-mail é liberado automaticamente. Quem não confirma
+  continua "aguardando liberação" e um admin pode liberar pela Administração, como antes. Na lista
+  de usuários aparecem os selos "E-mail não confirmado" e "Liberada pelo e-mail".
+- Conta **bloqueada** por um admin não consegue se liberar de novo confirmando o e-mail.
+- Não é possível criar conta com e-mail `@gigtrack.com.br` (reservado para logins por nome de usuário).
 - Contas que entram só com nome de usuário (`gigadmin`, `arthur`…) não têm caixa de e-mail: não
   recebem nada, e quem esquece a senha pede a um admin.
 - **Testar:** Administração (escudo) → **Testar e-mail** — manda um e-mail para `ADMIN_NOTIFY_EMAIL`.

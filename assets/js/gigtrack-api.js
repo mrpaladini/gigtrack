@@ -127,6 +127,10 @@
         emit('SIGNED_OUT', null);
         return { error: r.error && r.error.code !== 'rede' ? r.error : null };
       },
+      /** Confirma o e-mail pelo token do link (libera a conta). Não precisa estar logado. */
+      confirmEmail: function (token) { return request('auth/confirm', { token: token }); },
+      /** Reenvia o e-mail de confirmação para a conta logada. */
+      resendConfirmation: function () { return request('auth/resend-confirmation', {}); },
       /** Pede o link de "esqueci minha senha" por e-mail. */
       requestPasswordReset: function (email) { return request('auth/forgot', { email: email }); },
       /** Cria a senha nova a partir do token do link. */

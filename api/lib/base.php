@@ -4,7 +4,7 @@
  */
 declare(strict_types=1);
 
-const GT_VERSION = '2.1.0';
+const GT_VERSION = '2.2.0';
 
 final class ApiError extends Exception
 {

@@ -113,6 +113,7 @@ var ui = {
   authBusy: false,
   authInfo: "",
   resetToken: (function(){ try { return new URLSearchParams(location.search).get('redefinir') || ''; } catch(e){ return ''; } })(),
+  confirmToken: (function(){ try { return new URLSearchParams(location.search).get('confirmar') || ''; } catch(e){ return ''; } })(),
   bandId: savedNav.bandId || null,
   tab: savedNav.tab || 'songs',
   showId: null,
@@ -1163,6 +1164,8 @@ function renderAdmin(){
       '<div class="uemail">'+escapeHtml(loginLabel(u.email))+'</div>' +
       '<div class="umeta">Criado em '+fmtDateTime(u.created_at)+' · Último acesso: '+fmtDateTime(u.last_sign_in_at)+' · '+u.band_count+' banda'+(u.band_count===1?'':'s')+'</div>' +
       '<div class="ubadges">'+(u.approved?'':'<span class="badge badge-pending">Aguardando liberação</span>')+
+        (!u.approved && u.email_confirmed===false?'<span class="badge badge-warn">E-mail não confirmado</span>':'')+
+        (u.self_confirmed?'<span class="badge">Liberada pelo e-mail</span>':'')+
         (u.is_admin?'<span class="badge badge-admin">'+icon('shield')+'Admin</span>':'')+
         (u.must_change_password?'<span class="badge badge-warn">Troca de senha pendente</span>':'')+'</div></div>' +
       '<div class="uactions">' +
@@ -1270,13 +1273,38 @@ async function adminSetApproved(userId, approved){
   toast(approved ? 'Conta liberada. A pessoa já pode entrar.' : 'Conta bloqueada.');
 }
 function renderPending(){
+  var name = escapeHtml((profile&&profile.display_name)||'');
+  var canConfirm = session && session.user && session.user.email_confirmed === false;
+  var text = canConfirm
+    ? 'Olá, '+name+'! Enviamos um link de confirmação para <strong>'+escapeHtml(session.user.email)+'</strong>. '+
+      'Clique no link do e-mail e o seu acesso é liberado na hora. Não chegou? Confira o spam ou peça outro abaixo — ou aguarde um administrador liberar.'
+    : 'Olá, '+name+'! Sua conta foi criada. Um administrador do GigTrack precisa liberar o acesso antes de você começar.';
   return '<div class="authwrap"><div class="authcard" style="text-align:center;">' +
     '<div class="brand"><span class="dot"></span>GigTrack</div>' +
-    '<h2 style="font-size:1.4rem;margin:.9rem 0 .4rem;">Conta aguardando liberação</h2>' +
-    '<p class="tagline">Olá, '+escapeHtml((profile&&profile.display_name)||'')+'! Sua conta foi criada. Um administrador do GigTrack precisa liberar o acesso antes de você começar.</p>' +
-    '<div class="authform"><button class="btn btn-primary btn-block" data-action="pending-recheck">'+icon('check')+'Já foi liberada? Verificar</button>' +
+    '<h2 style="font-size:1.4rem;margin:.9rem 0 .4rem;">'+(canConfirm?'Confirme o seu e-mail':'Conta aguardando liberação')+'</h2>' +
+    '<p class="tagline">'+text+'</p>' +
+    '<div class="authform"><button class="btn btn-primary btn-block" data-action="pending-recheck">'+icon('check')+(canConfirm?'Já confirmei — entrar':'Já foi liberada? Verificar')+'</button>' +
+    (canConfirm ? '<button class="btn btn-block" data-action="resend-confirmation" '+(ui.busy?'disabled':'')+'>'+(ui.busy?'Enviando…':'Reenviar e-mail de confirmação')+'</button>' : '') +
     '<button class="btn btn-ghost btn-block" data-action="logout">Sair</button></div>' +
     '</div></div><div class="toastwrap" id="toastwrap"></div>';
+}
+async function resendConfirmation(){
+  ui.busy = true; render();
+  var { data, error } = await sb.auth.resendConfirmation();
+  ui.busy = false; render();
+  if(error){ toast(errMsg(error), true); return; }
+  toast('Enviamos um novo link para '+((data&&data.email)||'o seu e-mail')+'. Confira também o spam.');
+}
+/** Link "Confirmar meu e-mail": confirma, libera a conta e limpa o endereço. */
+async function handleConfirmLink(){
+  var token = ui.confirmToken;
+  ui.confirmToken = '';
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch(e){}
+  var { error } = await sb.auth.confirmEmail(token);
+  if(error){ ui.authError = errMsg(error); ui.confirmNotice = ''; return; }
+  ui.authTab = 'login';
+  ui.authInfo = 'E-mail confirmado! Sua conta está liberada. Entre com o seu e-mail e a senha.';
+  ui.confirmNotice = 'E-mail confirmado! Sua conta está liberada. Bem-vindo ao GigTrack!';
 }
 async function recheckApproval(){
   await loadProfile();
@@ -1422,6 +1450,7 @@ document.addEventListener('click', function(e){
     case 'admin-approve': adminSetApproved(t.getAttribute('data-id'), true); break;
     case 'admin-block': (function(id){ ui.modal={type:'confirm', title:'Bloquear conta', message:'A pessoa sai do GigTrack agora e só volta a entrar quando um administrador liberar a conta de novo. As bandas e músicas dela continuam guardadas.', confirmLabel:'Bloquear', onConfirm:function(){ adminSetApproved(id, false); }}; render(); })(t.getAttribute('data-id')); break;
     case 'pending-recheck': recheckApproval(); break;
+    case 'resend-confirmation': resendConfirmation(); break;
     case 'admin-unset': (function(id){ ui.modal={type:'confirm', title:'Tirar administrador', message:'Essa pessoa perde o acesso à área administrativa.', confirmLabel:'Tirar admin', onConfirm:function(){ adminSetAdmin(id, false); }}; render(); })(t.getAttribute('data-id')); break;
     case 'copy-text': var txt=t.getAttribute('data-text'); if(navigator.clipboard) navigator.clipboard.writeText(txt).then(function(){ toast('Copiado.'); }, function(){}); break;
     case 'open-account': ui.modal={type:'account'}; render(); break;
@@ -1557,6 +1586,7 @@ document.addEventListener('change', function(e){
 async function boot(){
   initApi();
   if(!configOk){ render(); return; }
+  if(ui.confirmToken) await handleConfirmLink();
   sb.auth.onAuthStateChange(function(event, newSession){
     var wasLoggedIn = !!session;
     session = newSession;
@@ -1578,6 +1608,8 @@ async function boot(){
           ui.bandId = null; ui.screen = 'band';
         }
         render();
+        if(ui.confirmNotice){ toast(ui.confirmNotice); ui.confirmNotice = ''; }
+        if(ui.authError && session){ toast(ui.authError, true); ui.authError = ''; }
       })();
     }
   });

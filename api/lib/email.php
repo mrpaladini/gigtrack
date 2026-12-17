@@ -206,12 +206,12 @@ function notify_admins_new_signup(string $name, string $email): void
         }
     }
     [$text, $html] = email_layout(
-        'Nova conta aguardando liberação',
-        ["$name ($email) acabou de criar uma conta no GigTrack.", 'Entre na Administração (ícone de escudo no topo) para liberar ou bloquear o acesso.'],
+        'Nova conta no GigTrack',
+        ["$name ($email) acabou de criar uma conta no GigTrack.", 'Se a pessoa confirmar o e-mail pelo link que recebeu, a conta é liberada automaticamente. Se precisar, você também pode liberar ou bloquear pela Administração (ícone de escudo no topo).'],
         ['Abrir o GigTrack', app_url('/')]
     );
     foreach (array_unique($to) as $addr) {
-        send_email($addr, 'GigTrack: nova conta aguardando liberação', $text, $html, 'novo_cadastro');
+        send_email($addr, 'GigTrack: nova conta criada', $text, $html, 'novo_cadastro');
     }
 }
 
@@ -226,6 +226,16 @@ function email_account_approved(string $email, string $name): void
         ['Entrar no GigTrack', app_url('/')]
     );
     send_email($email, 'Sua conta no GigTrack foi liberada', $text, $html, 'conta_liberada');
+}
+
+function email_confirm_address(string $email, string $name, string $token): bool
+{
+    [$text, $html] = email_layout(
+        'Confirme o seu e-mail',
+        ["Olá, $name!", 'Sua conta no GigTrack foi criada. Confirme que este e-mail é seu e o acesso é liberado na hora, sem precisar esperar um administrador.', 'O link vale por 48 horas. Se não foi você que criou a conta, ignore esta mensagem.'],
+        ['Confirmar meu e-mail', app_url('/?confirmar=' . $token)]
+    );
+    return send_email($email, 'Confirme o seu e-mail no GigTrack', $text, $html, 'confirmar_email');
 }
 
 function email_password_reset(string $email, string $name, string $token): void

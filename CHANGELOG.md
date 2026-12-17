@@ -1,5 +1,19 @@
 # Mudanças
 
+## 2.2.0 — 17/12/2026 · Confirmação de e-mail libera a conta sozinha
+
+- Ao criar a conta, a pessoa recebe **"Confirme o seu e-mail"**. Clicou no link (vale 48 horas), a
+  conta é liberada na hora, sem esperar um administrador. Quem não confirma continua aguardando e
+  o admin pode liberar como antes.
+- Tela de espera mostra para qual e-mail foi o link, com **Reenviar e-mail de confirmação**
+  (até 3 por hora) e **Já confirmei — entrar**.
+- O link funciona em qualquer aparelho (não precisa estar logado); quem está logado entra direto.
+- Conta bloqueada por um admin não se libera de novo pela confirmação.
+- Não dá mais para criar conta com e-mail `@gigtrack.com.br` (reservado para logins por usuário).
+- Administração: selos "E-mail não confirmado" e "Liberada pelo e-mail". O aviso aos admins passa a
+  ser só informativo ("Nova conta no GigTrack").
+- Banco: `database/migrations/003_confirmar_email.sql` (`email_verifications`).
+
 ## 2.1.0 — 17/12/2026 · E-mails do site e "esqueci minha senha"
 
 - O site envia e-mails pela caixa **naoresponda@gigtrack.com.br**, direto pelo servidor de e-mail da

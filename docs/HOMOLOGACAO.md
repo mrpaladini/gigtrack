@@ -77,8 +77,9 @@ está no `.gitignore`).
 ## E-mails na homologação
 
 Nenhum e-mail sai para a internet: o site manda tudo para o **Mailpit**
-(http://localhost:8182). Crie uma conta, libere pela Administração ou use "Esqueci minha senha" e
-veja a mensagem chegar ali — os links dos e-mails apontam para http://localhost:8180.
+(http://localhost:8182). Crie uma conta (chega o "Confirme o seu e-mail"), libere pela
+Administração ou use "Esqueci minha senha" e veja a mensagem chegar ali — os links dos e-mails
+apontam para http://localhost:8180.
 Teste rápido: `docker compose exec app php bin/gigtrack.php testar-email voce@exemplo.com`.
 
 ## Comandos do dia a dia
@@ -98,7 +99,7 @@ docker compose down -v                              # APAGA banco e arquivos da 
 ## Testes
 
 ```powershell
-# API de verdade (PHP + MySQL): 82 verificações de login, permissões, arquivos, admin
+# API de verdade (PHP + MySQL): 87 verificações de login, permissões, arquivos, admin
 python tests/test-api.py http://localhost:8180 gigadmin "SENHA-ATUAL-DO-GIGADMIN"
 
 # Telas (API simulada, não precisa do Docker)

@@ -159,7 +159,8 @@ function rpc_admin_list_users(array $p): array
         "SELECT u.id, u.email, COALESCE(p.display_name, '') AS display_name, u.created_at, u.last_sign_in_at,
                 (a.user_id IS NOT NULL) AS is_admin, COALESCE(p.must_change_password, 0) AS must_change_password,
                 (SELECT COUNT(*) FROM band_members m WHERE m.user_id = u.id) AS band_count,
-                (COALESCE(p.approved, 0) = 1 AND u.email_confirmed_at IS NOT NULL) AS approved
+                (COALESCE(p.approved, 0) = 1 AND u.email_confirmed_at IS NOT NULL) AS approved,
+                (u.email_confirmed_at IS NOT NULL) AS email_confirmed, p.approved_by
            FROM users u
            LEFT JOIN profiles p ON p.id = u.id
            LEFT JOIN app_admins a ON a.user_id = u.id
@@ -171,6 +172,8 @@ function rpc_admin_list_users(array $p): array
             'created_at' => to_iso($r['created_at']), 'last_sign_in_at' => to_iso($r['last_sign_in_at']),
             'is_admin' => (bool)$r['is_admin'], 'must_change_password' => (bool)$r['must_change_password'],
             'band_count' => (int)$r['band_count'], 'approved' => (bool)$r['approved'],
+            'email_confirmed' => (bool)$r['email_confirmed'],
+            'self_confirmed' => (bool)$r['approved'] && $r['approved_by'] === null,
         ];
     }, $rows);
 }

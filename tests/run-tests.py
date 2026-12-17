@@ -356,7 +356,10 @@ def run_pending(browser, base, label, vp, touch):
     setup_routes(page, errors)
     page.goto(base + '/')
     page.wait_for_selector('[data-action="pending-recheck"]', timeout=8000)
-    check(f'[{label}] conta pendente vê a tela de aguardando liberação', 'aguardando liberação' in page.inner_text('.authcard').lower())
+    check(f'[{label}] conta pendente vê a tela de confirmar e-mail', 'confirme o seu e-mail' in page.inner_text('.authcard').lower() and 'voce@teste.local' in page.inner_text('.authcard'))
+    page.click('[data-action="resend-confirmation"]')
+    page.wait_for_function("document.getElementById('toastwrap') && /novo link/.test(document.getElementById('toastwrap').textContent)", timeout=5000)
+    check(f'[{label}] reenviar e-mail de confirmação', page.evaluate('window.__mockResends') == 1)
     check(f'[{label}] conta pendente não vê bandas', page.locator('.bandgrid').count() == 0)
     page.screenshot(path=str(OUT / f'{label}-pendente.png'))
     page.click('[data-action="pending-recheck"]'); page.wait_for_timeout(300)
@@ -366,6 +369,25 @@ def run_pending(browser, base, label, vp, touch):
     page.wait_for_selector('.hero h1', timeout=8000)
     check(f'[{label}] depois de liberada entra no app', 'Suas bandas' in page.inner_text('.hero h1'))
     report_errors(label + ' pendente', errors)
+    ctx.close()
+
+def run_confirm_link(browser, base, label, vp, touch):
+    """Link "Confirmar meu e-mail": libera a conta e entra direto no app."""
+    ctx, page = new_page(browser, vp, touch, {'pending': True})
+    errors = []
+    setup_routes(page, errors)
+    page.goto(base + '/?confirmar=confirmacao-valida-0123456789abcdefghijklmnopqrs')
+    page.wait_for_selector('.hero h1', timeout=8000)
+    check(f'[{label}] link de confirmação libera e abre o app', 'Suas bandas' in page.inner_text('.hero h1'))
+    check(f'[{label}] aviso de e-mail confirmado', 'E-mail confirmado' in page.inner_text('#toastwrap'))
+    check(f'[{label}] o token de confirmação sai do endereço', 'confirmar' not in page.url)
+    ctx.close()
+    ctx, page = new_page(browser, vp, touch, {'pending': True})
+    setup_routes(page, errors)
+    page.goto(base + '/?confirmar=link-invalido-0123456789abcdefghijklmnopqrstuv')
+    page.wait_for_selector('[data-action="pending-recheck"]', timeout=8000)
+    check(f'[{label}] link de confirmação inválido avisa e continua pendente', 'inválido' in page.inner_text('#toastwrap'))
+    report_errors(label + ' confirmar e-mail', [e for e in errors if 'inválido' not in e])
     ctx.close()
 
 def run_reset(browser, base, label, vp, touch):
@@ -462,7 +484,7 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch(**({'executable_path': os.environ['GT_CHROME']} if os.environ.get('GT_CHROME') else {}))
             for label, vp, touch in VIEWPORTS:
-                for fn, nm in ((run_flow, 'fluxo completo'), (run_admin_flow, 'fluxo admin'), (run_force_password, 'troca de senha'), (run_pending, 'conta pendente'), (run_reset, 'redefinir senha'), (run_chords, 'troca de tom')):
+                for fn, nm in ((run_flow, 'fluxo completo'), (run_admin_flow, 'fluxo admin'), (run_force_password, 'troca de senha'), (run_pending, 'conta pendente'), (run_confirm_link, 'confirmar e-mail'), (run_reset, 'redefinir senha'), (run_chords, 'troca de tom')):
                     try:
                         fn(browser, f'http://127.0.0.1:{port}', label, vp, touch)
                     except Exception as e:

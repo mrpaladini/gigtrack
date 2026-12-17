@@ -63,6 +63,12 @@ try {
         case 'auth/password':
             auth_update_password();
             break;
+        case 'auth/confirm':
+            auth_confirm_email();
+            break;
+        case 'auth/resend-confirmation':
+            auth_resend_confirmation();
+            break;
         case 'auth/forgot':
             auth_forgot_password();
             break;

@@ -26,7 +26,7 @@ function current_user(): ?array
     }
     $hash = hash('sha256', $token);
     $row = q_one(
-        'SELECT u.id, u.email, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
+        'SELECT u.id, u.email, u.email_confirmed_at, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
           WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()',
         [$hash]
     );
@@ -40,7 +40,7 @@ function current_user(): ?array
         q('UPDATE sessions SET last_seen_at = UTC_TIMESTAMP(), expires_at = UTC_TIMESTAMP() + INTERVAL ' . $days . ' DAY WHERE token_hash = ?', [$hash]);
         set_session_cookie($token);
     }
-    $user = ['id' => $row['id'], 'email' => $row['email']];
+    $user = ['id' => $row['id'], 'email' => $row['email'], 'email_confirmed_at' => $row['email_confirmed_at']];
     return $user;
 }
 
@@ -101,7 +101,7 @@ function session_payload(?array $user): ?array
     if (!$user) {
         return null;
     }
-    return ['user' => ['id' => $user['id'], 'email' => $user['email']]];
+    return ['user' => ['id' => $user['id'], 'email' => $user['email'], 'email_confirmed' => !empty($user['email_confirmed_at'])]];
 }
 
 /* ------------------------------------------------------------------ permissões */
@@ -163,7 +163,7 @@ function auth_login(): void
         throw new ApiError('Muitas tentativas de login. Espere 15 minutos e tente de novo.', 429, 'muitas_tentativas');
     }
 
-    $user = $email === '' ? null : q_one('SELECT id, email, password_hash FROM users WHERE email = ?', [$email]);
+    $user = $email === '' ? null : q_one('SELECT id, email, password_hash, email_confirmed_at FROM users WHERE email = ?', [$email]);
     $valid = $user && $password !== '' && password_verify($password, $user['password_hash']);
     q('INSERT INTO login_attempts (ip, email, ok) VALUES (?, ?, ?)', [$ip, substr($email, 0, 255), $valid ? 1 : 0]);
     if (!$valid) {
@@ -187,6 +187,9 @@ function auth_signup(): void
     if (!preg_match('/^[^@\s]+@[^@\s]+\.[^@\s]+$/', $email) || strlen($email) > 255) {
         throw new ApiError('E-mail inválido.', 400, 'valor_invalido');
     }
+    if (!is_real_mailbox($email)) {
+        throw new ApiError('Use o seu e-mail pessoal para criar a conta.', 400, 'valor_invalido');
+    }
     if (mb_strlen($password) < GT_MIN_PASSWORD_SELF) {
         throw new ApiError('A senha precisa ter pelo menos ' . GT_MIN_PASSWORD_SELF . ' caracteres.', 400, 'senha_curta');
     }
@@ -205,15 +208,85 @@ function auth_signup(): void
     }
     $id = uuid4();
     in_transaction(function () use ($id, $email, $password, $name) {
-        q('INSERT INTO users (id, email, password_hash, email_confirmed_at) VALUES (?, ?, ?, UTC_TIMESTAMP())',
+        // e-mail ainda não confirmado; a conta nasce pendente. Libera quando a pessoa confirma o
+        // e-mail pelo link enviado, ou quando um administrador libera.
+        q('INSERT INTO users (id, email, password_hash, email_confirmed_at) VALUES (?, ?, ?, NULL)',
             [$id, $email, password_hash($password, PASSWORD_DEFAULT)]);
-        // conta nova nasce pendente: um administrador libera
         q('INSERT INTO profiles (id, display_name, approved) VALUES (?, ?, 0)', [$id, $name]);
     });
     start_session($id);
-    $user = ['id' => $id, 'email' => $email];
+    $user = ['id' => $id, 'email' => $email, 'email_confirmed_at' => null];
+    send_email_confirmation($id, $email, $name);
     notify_admins_new_signup($name, $email);
     ok(['session' => session_payload($user), 'user' => $user]);
+}
+
+/** Gera o link de confirmação e manda por e-mail. */
+function send_email_confirmation(string $userId, string $email, string $name): bool
+{
+    $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    q('INSERT INTO email_verifications (token_hash, user_id, email, expires_at) VALUES (?, ?, ?, UTC_TIMESTAMP() + INTERVAL 48 HOUR)',
+        [hash('sha256', $token), $userId, $email]);
+    return email_confirm_address($email, $name, $token);
+}
+
+/** Pode se liberar sozinho confirmando o e-mail? Só quem nunca confirmou (não vale para conta bloqueada). */
+function can_self_confirm(string $userId): bool
+{
+    return (bool)q_val('SELECT 1 FROM users u JOIN profiles p ON p.id = u.id
+                         WHERE u.id = ? AND u.email_confirmed_at IS NULL AND p.approved = 0', [$userId]);
+}
+
+/** Reenviar o e-mail de confirmação (tela "aguardando liberação"). */
+function auth_resend_confirmation(): void
+{
+    $me = require_user();
+    if (!can_self_confirm($me['id'])) {
+        throw new ApiError('Esta conta não precisa (ou não pode) ser confirmada por e-mail. Aguarde um administrador.', 400, 'nao_aplicavel');
+    }
+    $recent = (int)q_val('SELECT COUNT(*) FROM email_verifications WHERE user_id = ? AND created_at > UTC_TIMESTAMP() - INTERVAL 1 HOUR', [$me['id']]);
+    if ($recent >= 3) {
+        throw new ApiError('Você já pediu vários e-mails na última hora. Confira a caixa de entrada e o spam, ou tente mais tarde.', 429, 'muitas_tentativas');
+    }
+    $name = (string)q_val('SELECT display_name FROM profiles WHERE id = ?', [$me['id']]);
+    if (!send_email_confirmation($me['id'], $me['email'], $name ?: explode('@', $me['email'])[0])) {
+        throw new ApiError('Não consegui enviar o e-mail agora. Tente de novo em alguns minutos.', 503, 'email_falhou');
+    }
+    ok(['sent' => true, 'email' => $me['email']]);
+}
+
+/** Link do e-mail de confirmação: confirma o endereço e libera a conta (não precisa estar logado). */
+function auth_confirm_email(): void
+{
+    $p = body_json();
+    $token = (string)($p['token'] ?? '');
+    if (!preg_match('/^[A-Za-z0-9_-]{40,60}$/', $token)) {
+        throw new ApiError('Link de confirmação inválido.', 400, 'link_invalido');
+    }
+    $hash = hash('sha256', $token);
+    $row = q_one('SELECT v.user_id, v.email, v.used_at, v.expires_at > UTC_TIMESTAMP() AS valid, u.email AS current_email
+                    FROM email_verifications v JOIN users u ON u.id = v.user_id WHERE v.token_hash = ?', [$hash]);
+    if (!$row || $row['email'] !== $row['current_email']) {
+        throw new ApiError('Link de confirmação inválido.', 400, 'link_invalido');
+    }
+    if ($row['used_at'] !== null || !can_self_confirm($row['user_id'])) {
+        // já confirmado antes (clicou duas vezes) ou conta liberada/bloqueada pelo admin
+        $approved = (bool)q_val('SELECT approved FROM profiles WHERE id = ?', [$row['user_id']]);
+        if ($approved) {
+            ok(['confirmed' => true, 'approved' => true, 'already' => true]);
+            return;
+        }
+        throw new ApiError('Este link não pode mais ser usado. Fale com um administrador do GigTrack.', 400, 'link_invalido');
+    }
+    if (!(int)$row['valid']) {
+        throw new ApiError('Este link expirou. Entre na sua conta e peça um novo e-mail de confirmação.', 400, 'link_expirado');
+    }
+    in_transaction(function () use ($row) {
+        q('UPDATE users SET email_confirmed_at = UTC_TIMESTAMP() WHERE id = ?', [$row['user_id']]);
+        q('UPDATE profiles SET approved = 1, approved_at = UTC_TIMESTAMP(), approved_by = NULL WHERE id = ?', [$row['user_id']]);
+        q('UPDATE email_verifications SET used_at = UTC_TIMESTAMP() WHERE user_id = ? AND used_at IS NULL', [$row['user_id']]);
+    });
+    ok(['confirmed' => true, 'approved' => true]);
 }
 
 /**
