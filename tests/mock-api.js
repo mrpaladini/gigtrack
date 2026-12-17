@@ -83,7 +83,7 @@
     ];
   })();
 
-  // ---------- Query builder com a mesma cara do supabase-js ----------
+  // ---------- Query builder com a mesma cara do gigtrack-api.js ----------
   function Q(table) { this.t = table; this.f = []; this.op = 'select'; this.sel = '*'; this.ord = null; this.asc = true; this.one = null; }
   Q.prototype.select = function (s) { if (this.op === 'select') this.sel = s || '*'; return this; };
   Q.prototype.eq = function (k, v) { this.f.push([k, v]); return this; };

@@ -8,9 +8,6 @@
  *        cria um administrador (ex.: gigadmin). Sem senha, pergunta. A troca no 1º acesso é obrigatória.
  *   php bin/gigtrack.php senha <login> [senha]
  *        redefine a senha de alguém (troca obrigatória no próximo acesso) e encerra as sessões.
- *   php bin/gigtrack.php importar-supabase <dump.json> [--substituir]
- *        importa o export do Supabase (usuários com as senhas atuais, bandas, músicas, shows...).
- *        Com --substituir, APAGA antes todos os dados do GigTrack neste banco.
  *
  * No container de homologação:  docker compose exec app php bin/gigtrack.php status
  */
@@ -183,153 +180,6 @@ function cmd_senha(array $args): void
     out("Senha de $email redefinida. Troca obrigatória no próximo acesso.");
 }
 
-/** ISO 8601 com fuso → DATETIME UTC (ou null). */
-function iso_utc($v): ?string
-{
-    return ($v === null || $v === '') ? null : from_iso($v);
-}
-
-const GT_APP_TABLES = ['show_songs', 'shows', 'songs', 'band_invites', 'band_members', 'bands', 'app_admins', 'profiles', 'sessions', 'login_attempts', 'users'];
-
-function cmd_importar_supabase(array $args): void
-{
-    $file = $args[0] ?? '';
-    $replace = in_array('--substituir', $args, true);
-    if ($file === '' || !is_file($file)) {
-        fail('uso: php bin/gigtrack.php importar-supabase <dump.json> [--substituir]');
-    }
-    $d = json_decode((string)file_get_contents($file), true);
-    if (!is_array($d) || !isset($d['users'], $d['songs'])) {
-        fail('arquivo não parece um export do Supabase do GigTrack');
-    }
-    $existing = (int)q_val('SELECT COUNT(*) FROM users');
-    if ($existing > 0 && !$replace) {
-        fail("o banco já tem $existing usuário(s). Use --substituir para apagar tudo e importar (cuidado: não use em produção com dados novos).");
-    }
-    $L = fn($k) => is_array($d[$k] ?? null) ? $d[$k] : [];
-    $s = fn($v) => $v === null ? '' : (string)$v;
-
-    $pdo = db();
-    if ($replace) {
-        out('Apagando os dados atuais...');
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-        foreach (GT_APP_TABLES as $t) {
-            $pdo->exec("DELETE FROM `$t`");
-        }
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-    }
-    $pdo->beginTransaction();
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');  // songs.copied_from aponta para a própria tabela
-        foreach ($L('users') as $u) {
-            q('INSERT INTO users (id, email, password_hash, email_confirmed_at, last_sign_in_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?)',
-                [$u['id'], strtolower($u['email']), $u['password_hash'] ?: password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT),
-                    iso_utc($u['email_confirmed_at']), iso_utc($u['last_sign_in_at']), iso_utc($u['created_at']) ?? now_utc(), iso_utc($u['updated_at']) ?? now_utc()]);
-        }
-        foreach ($L('profiles') as $p) {
-            q('INSERT INTO profiles (id, display_name, must_change_password, approved, approved_at, approved_by, created_at) VALUES (?,?,?,?,?,?,?)',
-                [$p['id'], $s($p['display_name']), !empty($p['must_change_password']) ? 1 : 0, !empty($p['approved']) ? 1 : 0,
-                    iso_utc($p['approved_at'] ?? null), $p['approved_by'] ?? null, iso_utc($p['created_at']) ?? now_utc()]);
-        }
-        foreach ($L('app_admins') as $a) {
-            q('INSERT INTO app_admins (user_id, created_at, created_by) VALUES (?,?,?)', [$a['user_id'], iso_utc($a['created_at']) ?? now_utc(), $a['created_by'] ?? null]);
-        }
-        foreach ($L('bands') as $b) {
-            q('INSERT INTO bands (id, name, logo_path, created_by, created_at) VALUES (?,?,?,?,?)',
-                [$b['id'], $s($b['name']), $b['logo_path'] ?? null, $b['created_by'] ?? null, iso_utc($b['created_at']) ?? now_utc()]);
-        }
-        foreach ($L('band_members') as $m) {
-            q('INSERT INTO band_members (band_id, user_id, role, joined_at) VALUES (?,?,?,?)',
-                [$m['band_id'], $m['user_id'], $m['role'] === 'owner' ? 'owner' : 'editor', iso_utc($m['joined_at']) ?? now_utc()]);
-        }
-        foreach ($L('band_invites') as $i) {
-            q('INSERT INTO band_invites (id, band_id, code, created_by, created_at) VALUES (?,?,?,?,?)',
-                [$i['id'], $i['band_id'], $i['code'], $i['created_by'] ?? null, iso_utc($i['created_at']) ?? now_utc()]);
-        }
-        foreach ($L('songs') as $g) {
-            q('INSERT INTO songs (id, band_id, name, artist, song_key, duration_sec, youtube_url, spotify_url, sheet_path, sheet_name, comment,
-                                  chord_sheet, chord_key, chord_source_url, chord_updated_at, is_public, created_by, copied_from, created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                [$g['id'], $g['band_id'], $s($g['name']), $s($g['artist'] ?? ''), $s($g['song_key'] ?? ''), (int)($g['duration_sec'] ?? 0),
-                    $s($g['youtube_url'] ?? ''), $s($g['spotify_url'] ?? ''), $g['sheet_path'] ?? null, $g['sheet_name'] ?? null, $g['comment'] ?? null,
-                    $g['chord_sheet'] ?? null, $g['chord_key'] ?? null, $g['chord_source_url'] ?? null, iso_utc($g['chord_updated_at'] ?? null),
-                    !empty($g['is_public']) ? 1 : 0, $g['created_by'] ?? null, $g['copied_from'] ?? null,
-                    iso_utc($g['created_at']) ?? now_utc(), iso_utc($g['updated_at']) ?? now_utc()]);
-        }
-        foreach ($L('shows') as $w) {
-            q('INSERT INTO shows (id, band_id, name, venue, show_date, notes, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)',
-                [$w['id'], $w['band_id'], $s($w['name']), $s($w['venue'] ?? ''), $w['show_date'] ?: null, $w['notes'] ?? null,
-                    iso_utc($w['created_at']) ?? now_utc(), iso_utc($w['updated_at']) ?? now_utc()]);
-        }
-        foreach ($L('show_songs') as $x) {
-            q('INSERT INTO show_songs (id, show_id, song_id, position) VALUES (?,?,?,?)', [$x['id'], $x['show_id'], $x['song_id'], (int)$x['position']]);
-        }
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        // confere se todas as referências existem (o que o FOREIGN_KEY_CHECKS=0 deixaria passar)
-        $orphans = (int)q_val('SELECT (SELECT COUNT(*) FROM songs s LEFT JOIN songs o ON o.id = s.copied_from WHERE s.copied_from IS NOT NULL AND o.id IS NULL)
-                                    + (SELECT COUNT(*) FROM songs s LEFT JOIN bands b ON b.id = s.band_id WHERE b.id IS NULL)
-                                    + (SELECT COUNT(*) FROM show_songs x LEFT JOIN songs s ON s.id = x.song_id WHERE s.id IS NULL)
-                                    + (SELECT COUNT(*) FROM show_songs x LEFT JOIN shows w ON w.id = x.show_id WHERE w.id IS NULL)');
-        if ($orphans > 0) {
-            throw new RuntimeException("$orphans referência(s) quebrada(s) no export; nada foi importado.");
-        }
-        $pdo->commit();
-    } catch (Throwable $e) {
-        if ($pdo->inTransaction()) {
-            $pdo->rollBack();
-        }
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        fail('importação cancelada: ' . $e->getMessage());
-    }
-    $counts = [];
-    foreach (['users', 'profiles', 'app_admins', 'bands', 'band_members', 'band_invites', 'songs', 'shows', 'show_songs'] as $t) {
-        $want = count($L($t));
-        $got = (int)q_val("SELECT COUNT(*) FROM `$t`");
-        $counts[] = "$t $got/$want" . ($got === $want ? '' : ' (DIFERENTE!)');
-    }
-    out('Importado: ' . implode(' · ', $counts));
-    $files = $L('files');
-    if ($files) {
-        $root = rtrim(gt_cfg('STORAGE_DIR'), '/');
-        // arquivos baixados do Supabase ficam em <pasta do dump>/arquivos/<band_id>/...
-        $srcRoot = dirname(realpath($file)) . '/arquivos';
-        $copied = 0;
-        foreach ($files as $f) {
-            $rel = (string)$f['name'];
-            if (!preg_match('#^[0-9a-f-]{36}/(logos|sheets)/[A-Za-z0-9][A-Za-z0-9._-]*$#', $rel)) {
-                continue;
-            }
-            $src = $srcRoot . '/' . $rel;
-            $dst = $root . '/' . $rel;
-            if (!is_file($src) || is_file($dst)) {
-                continue;
-            }
-            foreach ([dirname(dirname($dst)), dirname($dst)] as $dir) {
-                if (!is_dir($dir)) {
-                    mkdir($dir, 0755, true);
-                    if (function_exists('posix_getuid') && posix_getuid() === 0) {
-                        @chown($dir, 'www-data');
-                    }
-                }
-            }
-            copy($src, $dst);
-            @chmod($dst, 0644);
-            if (function_exists('posix_getuid') && posix_getuid() === 0) {
-                @chown($dst, 'www-data');
-            }
-            $copied++;
-        }
-        if ($copied) {
-            out("$copied arquivo(s) copiado(s) para $root");
-        }
-        $missing = array_filter($files, fn($f) => !is_file($root . '/' . $f['name']));
-        out(count($files) . ' arquivo(s) no Supabase; faltando em ' . $root . ': ' . count($missing));
-        foreach ($missing as $f) {
-            out('  - ' . $f['name']);
-        }
-    }
-}
-
 $argv = $_SERVER['argv'];
 $cmd = $argv[1] ?? 'status';
 try {
@@ -346,11 +196,8 @@ try {
         case 'senha':
             cmd_senha(array_slice($argv, 2));
             break;
-        case 'importar-supabase':
-            cmd_importar_supabase(array_slice($argv, 2));
-            break;
         default:
-            fail("comando desconhecido: $cmd (use status, migrar, criar-admin, senha ou importar-supabase)");
+            fail("comando desconhecido: $cmd (use status, migrar, criar-admin ou senha)");
     }
 } catch (ApiError $e) {
     fail($e->getMessage());

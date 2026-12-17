@@ -1,15 +1,14 @@
 <?php
 /**
- * GigTrack — contas, login e sessões (substitui o Supabase Auth).
+ * GigTrack — contas, login e sessões.
  *
- * Senhas com password_hash (bcrypt). Hashes "$2a$" vindos do Supabase continuam valendo
- * (password_verify aceita), então dá para migrar usuários sem trocar senhas.
+ * Senhas com password_hash (bcrypt); hashes "$2a$" antigos continuam valendo e são regravados no login.
  * A sessão é um token aleatório num cookie HttpOnly; o banco guarda só o SHA-256 dele.
  */
 declare(strict_types=1);
 
 const GT_COOKIE = 'gt_sess';
-const GT_MIN_PASSWORD_SELF = 6;    // cadastro / troca da própria senha (como era no Supabase)
+const GT_MIN_PASSWORD_SELF = 6;    // cadastro / troca da própria senha
 const GT_MIN_PASSWORD_ADMIN = 8;   // senhas definidas pelo administrador
 const GT_LOGIN_MAX_FAILS_IP = 40;    // em 15 minutos (várias pessoas podem dividir o mesmo IP)
 const GT_LOGIN_MAX_FAILS_EMAIL = 8;  // em 15 minutos
@@ -170,7 +169,7 @@ function auth_login(): void
     if (!$valid) {
         throw new ApiError('Usuário/e-mail ou senha incorretos.', 400, 'credenciais_invalidas');
     }
-    // hash antigo (ex.: $2a$ do Supabase) → regrava no formato atual do PHP
+    // hash antigo ($2a$) → regrava no formato atual do PHP
     if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
         q('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $user['id']]);
     }

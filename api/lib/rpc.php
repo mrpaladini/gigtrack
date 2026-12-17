@@ -1,7 +1,6 @@
 <?php
 /**
- * GigTrack — funções chamadas pelo app (antes eram funções SQL do Supabase chamadas por rpc()).
- * Mesmos nomes, parâmetros e mensagens de erro.
+ * GigTrack — funções chamadas pelo app com rpc(nome, parâmetros).
  */
 declare(strict_types=1);
 

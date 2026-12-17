@@ -1,6 +1,6 @@
-/* GigTrack — cliente da API própria (PHP + MySQL), no lugar do supabase-js.
+/* GigTrack — cliente da API própria (PHP + MySQL).
  *
- * Imita só a parte do supabase-js que o app usa, para o app.js e o cifra-ui.js mudarem o mínimo:
+ * Interface usada pelo app.js e pelo cifra-ui.js:
  *   db.from('songs').select('*').eq('band_id', id).order('name')
  *   db.from('songs').insert(obj) / .update(obj).eq(...) / .delete().eq(...)   (+ .select().single())
  *   db.rpc('create_band', { p_name })

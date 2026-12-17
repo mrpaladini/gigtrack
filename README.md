@@ -21,6 +21,7 @@ Funciona no celular, no tablet e no computador, e pode ser instalado na tela ini
 | API, login e arquivos | PHP 8.1+ (`api/`), sessões em cookie HttpOnly, arquivos fora da pasta pública |
 | Banco | MySQL 8 / MariaDB (o da Hostinger) — esquema em `database/migrations/` |
 | PDF do setlist | jsPDF 4.2.1 (hospedado em `assets/vendor/`) |
+| Fontes | Big Shoulders Display, Work Sans e IBM Plex Mono (hospedadas em `assets/fonts/`, licença OFL) |
 | Hospedagem | Hostinger, publicada a partir deste repositório (Git do hPanel) |
 | Homologação | Docker: MySQL 8 + PHP/Apache + phpMyAdmin (`docker-compose.yml`) |
 
@@ -41,19 +42,19 @@ gigtrack/
 │   ├── js/cifra-core.js     transposição de acordes
 │   ├── js/cifra-ui.js       tela de cifra
 │   ├── img/                 ícones e imagem de compartilhamento
+│   ├── fonts/               fontes (cópias locais)
 │   └── vendor/              jsPDF (cópia local)
 ├── api/                     API em PHP (index.php + lib/ com regras de acesso)
 ├── bin/gigtrack.php         comandos: status, migrar, criar-admin
 ├── database/migrations/     esquema MySQL
 ├── docker/ · docker-compose.yml · .env.example   ambiente de homologação
-├── supabase/migrations/     esquema antigo (histórico; referência para migrar os dados)
 ├── tests/                   testes automáticos (não vão para o ar)
 ├── docs/HOMOLOGACAO.md      subir a homologação com Docker
 ├── docs/DEPLOY.md           passo a passo de publicação na Hostinger
 └── .github/workflows/       roda os testes a cada envio ao GitHub
 ```
 
-As pastas `api/lib/`, `bin/`, `database/`, `docker/`, `supabase/`, `docs/` e `tests/` ficam no servidor (o Git da Hostinger copia o repositório
+As pastas `api/lib/`, `bin/`, `database/`, `docker/`, `docs/` e `tests/` ficam no servidor (o Git da Hostinger copia o repositório
 inteiro), mas o `.htaccess` bloqueia o acesso a elas pelo navegador.
 
 ## Publicar
@@ -118,5 +119,5 @@ a cifra e cole na aba *Editar*.
 
 O GigTrack começou como **Backline** (protótipo dentro do Claude, depois site na Vercel). O nome
 mudou em novembro de 2026, junto com a mudança para a Hostinger e o domínio gigtrack.com.br.
-Até a versão 1.4 o banco, o login e os arquivos ficavam no Supabase (projeto `backline`,
-`ttaxdkoaecxomsagnoxu`). Na 2.0 (dez/2026) tudo passou para PHP + MySQL, hospedado junto com o site.
+Desde a versão 2.0 (dez/2026) tudo roda na Hostinger — páginas, API, banco MySQL e arquivos —
+sem depender de serviços externos.

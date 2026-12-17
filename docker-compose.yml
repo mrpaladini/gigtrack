@@ -2,7 +2,7 @@
 #
 #   1) copie .env.example para .env e troque as senhas
 #   2) docker compose up -d --build
-#   3) abra http://localhost:8080  (phpMyAdmin: http://localhost:8081)
+#   3) abra http://localhost:8180  (phpMyAdmin: http://localhost:8181)
 #
 # Detalhes em docs/HOMOLOGACAO.md
 
@@ -27,7 +27,7 @@ services:
       - db_data:/var/lib/mysql
     ports:
       # só no próprio computador (para DBeaver/Workbench); remova se não precisar
-      - "127.0.0.1:${DB_PORT_HOST:-3307}:3306"
+      - "127.0.0.1:${DB_PORT_HOST:-3317}:3306"
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 5s
@@ -60,7 +60,7 @@ services:
       # arquivos enviados (logos e anexos) fora da pasta pública, como na Hostinger
       - arquivos:/var/www/gigtrack-arquivos
     ports:
-      - "${APP_PORT:-8080}:80"
+      - "${APP_PORT:-8180}:80"
 
   phpmyadmin:
     image: phpmyadmin:5
@@ -74,7 +74,7 @@ services:
       PMA_PASSWORD: ${DB_ROOT_PASS}
       UPLOAD_LIMIT: 64M
     ports:
-      - "127.0.0.1:${PMA_PORT:-8081}:80"
+      - "127.0.0.1:${PMA_PORT:-8181}:80"
 
 volumes:
   db_data:

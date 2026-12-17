@@ -1,6 +1,17 @@
 # Mudanças
 
-## 2.0.0 — 17/12/2026 · Sai o Supabase, entra MySQL (em homologação)
+## 2.0.1 — 17/12/2026 · Site 100% independente
+
+- **No ar em produção** com o MySQL da Hostinger (dados e logos trazidos da versão anterior).
+- **Fontes hospedadas no próprio site** (`assets/fonts/`): o site não carrega mais nada de outro
+  domínio (saem os links do Google Fonts; o CSP só permite o próprio site).
+- Saem os restos da versão anterior: pasta `supabase/`, comando de importação e referências no código.
+- `docs/DEPLOY.md` reescrito para a produção com MySQL (publicar, migrações, backup, recuperação do
+  admin, instalação do zero).
+- `bin/gigtrack.php senha <login>` redefine a senha de alguém pela linha de comando.
+- Homologação nas portas 8180 (app), 8181 (phpMyAdmin) e 3317 (MySQL).
+
+## 2.0.0 — 17/12/2026 · Sai o Supabase, entra MySQL
 
 - **Banco MySQL** (`database/migrations/001_esquema_inicial.sql`), compatível com o MySQL/MariaDB da
   Hostinger. Mesmas tabelas e colunas de antes.

@@ -30,6 +30,11 @@ VIEWPORTS = [
 ]
 
 results = []
+EXTERNAL = []  # pedidos a outros domínios (o site deve ser 100% independente)
+
+def block_external(route):
+    EXTERNAL.append(route.request.url)
+    route.abort()
 def check(name, ok, detail=''):
     results.append((name, ok, detail))
     print(('ok   - ' if ok else 'FAIL - ') + name + (f'  ({detail})' if detail and not ok else ''))
@@ -65,7 +70,7 @@ def run_flow(browser, base, label, vp, touch):
         route.fulfill(response=resp, headers={**resp.headers, 'content-security-policy': CSP})
     page.route(re.compile(r'.*/(index\.html)?(\?.*)?$'), route_html)
     page.route(re.compile(r'.*/assets/js/gigtrack-api\.js(\?.*)?$'), lambda r: r.fulfill(body=MOCK, content_type='application/javascript'))
-    page.route(re.compile(r'https://fonts\.(googleapis|gstatic)\.com/.*'), lambda r: r.abort())
+    page.route(re.compile(r'^https?://(?!127\.0\.0\.1[:/])'), block_external)
 
     page.goto(base + '/')
     page.wait_for_selector('.hero h1', timeout=8000)
@@ -185,7 +190,7 @@ def setup_routes(page, errors):
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.route(re.compile(r'.*/(index\.html)?(\?.*)?$'), route_html)
     page.route(re.compile(r'.*/assets/js/gigtrack-api\.js(\?.*)?$'), lambda r: r.fulfill(body=MOCK, content_type='application/javascript'))
-    page.route(re.compile(r'https://fonts\.(googleapis|gstatic)\.com/.*'), lambda r: r.abort())
+    page.route(re.compile(r'^https?://(?!127\.0\.0\.1[:/])'), block_external)
 
 def report_errors(label, errors):
     bad = [e for e in errors if 'fonts.g' not in e and 'ERR_FAILED' not in e and 'net::' not in e]
@@ -432,6 +437,7 @@ def main():
             browser.close()
     finally:
         srv.terminate()
+    check('nenhum pedido a outro domínio (fontes, scripts, APIs externas)', not EXTERNAL, sorted(set(EXTERNAL))[:5])
     failed = [r for r in results if not r[1]]
     print(f'\n{len(results) - len(failed)} passaram, {len(failed)} falharam')
     sys.exit(1 if failed else 0)

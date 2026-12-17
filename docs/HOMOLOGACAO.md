@@ -1,13 +1,13 @@
 # Ambiente de homologação (Docker)
 
-O GigTrack 2.0 roda com **PHP + MySQL** (sem Supabase). A homologação sobe três containers no seu
+O GigTrack roda com **PHP + MySQL**. A homologação sobe três containers no seu
 computador:
 
 | Container | O que é | Endereço |
 | --- | --- | --- |
-| `app` | PHP 8.3 + Apache, lendo o mesmo `.htaccess` da Hostinger | http://localhost:8080 |
-| `db` | MySQL 8.0 (dados num volume do Docker) | `localhost:3307` (só no seu computador) |
-| `phpmyadmin` | phpMyAdmin para ver/editar o banco | http://localhost:8081 |
+| `app` | PHP 8.3 + Apache, lendo o mesmo `.htaccess` da Hostinger | http://localhost:8180 |
+| `db` | MySQL 8.0 (dados num volume do Docker) | `localhost:3317` (só no seu computador) |
+| `phpmyadmin` | phpMyAdmin para ver/editar o banco | http://localhost:8181 |
 
 O código do site **não é copiado** para dentro do container: a pasta `C:\Dev\gigtrack` é montada
 direto. Editou um arquivo, é só recarregar o navegador.
@@ -48,39 +48,30 @@ docker compose up -d --build
 
 Na primeira vez demora alguns minutos (baixa as imagens). Depois:
 
-- abra **http://localhost:8080** e entre com `gigadmin` + a senha do `.env`;
+- abra **http://localhost:8180** e entre com `gigadmin` + a senha do `.env`;
 - o container `app` aplica sozinho as migrações de `database/migrations/` a cada subida.
 
-Para testar no celular na mesma rede Wi-Fi: `http://<IP do computador>:8080`
+Para testar no celular na mesma rede Wi-Fi: `http://<IP do computador>:8180`
 (o IP aparece em `ipconfig`). O `.htaccess` não força HTTPS para localhost e IPs da rede local.
 
-## Git: trabalhe na branch `homologacao`
+## Git: teste na branch `homologacao`, publique pela `main`
 
-A `main` publica direto na Hostinger (deploy automático). Enquanto o banco de produção não estiver
-pronto, guarde a 2.0 numa branch separada:
+A `main` publica direto na Hostinger (deploy automático). Faça as mudanças na `homologacao`, teste
+aqui e só então junte na `main` (passo a passo em `docs/DEPLOY.md`).
 
-```powershell
-git checkout -b homologacao
-git add -A
-git commit -m "GigTrack 2.0.0 - MySQL + API PHP + homologação em Docker"
-git push -u origin homologacao
-```
+## Copiar os dados da produção para a homologação
 
-## Trazer os dados da produção (Supabase)
+1. No hPanel → *Bancos de dados* → phpMyAdmin do `u677463664_gigtrack` → **Exportar** (formato SQL, rápido).
+2. Abra http://localhost:8181 (phpMyAdmin da homologação), escolha o banco `gigtrack`, apague as
+   tabelas (*Marcar todas → Eliminar*) e use **Importar** com o arquivo baixado.
+3. Os logos e anexos ficam em `domains/gigtrack.com.br/gigtrack-arquivos` (Gerenciador de arquivos →
+   compactar → baixar). Para copiar para o container:
+   `docker compose cp gigtrack-arquivos/. app:/var/www/gigtrack-arquivos/`
+4. Se não lembrar a senha de alguém na homologação:
+   `docker compose exec app php bin/gigtrack.php senha gigadmin`
 
-O export fica em `database/import/supabase-dump.json` (fora do Git: tem os hashes das senhas).
-Para carregar na homologação, **substituindo** o que houver nela:
-
-```powershell
-docker compose exec app php bin/gigtrack.php importar-supabase database/import/supabase-dump.json --substituir
-```
-
-Os usuários entram com as **mesmas senhas da produção** (inclusive o gigadmin). Se não lembrar a
-senha de alguém:
-
-```powershell
-docker compose exec app php bin/gigtrack.php senha gigadmin
-```
+O export da produção tem os hashes das senhas: guarde fora do Git (a pasta `database/import/` já
+está no `.gitignore`).
 
 ## Comandos do dia a dia
 
@@ -100,7 +91,7 @@ docker compose down -v                              # APAGA banco e arquivos da 
 
 ```powershell
 # API de verdade (PHP + MySQL): 77 verificações de login, permissões, arquivos, admin
-python tests/test-api.py http://localhost:8080 gigadmin "SENHA-ATUAL-DO-GIGADMIN"
+python tests/test-api.py http://localhost:8180 gigadmin "SENHA-ATUAL-DO-GIGADMIN"
 
 # Telas (API simulada, não precisa do Docker)
 python tests/run-tests.py
@@ -109,27 +100,25 @@ python tests/run-tests.py
 O `test-api.py` cria contas `teste-…@teste.local` e bandas de teste no banco da homologação. Para
 começar do zero: `docker compose down -v` e `docker compose up -d`.
 
-## Como a API substitui o Supabase
+## Como a API funciona
 
-| Antes (Supabase) | Agora |
+| Parte | Arquivo |
 | --- | --- |
-| Postgres + RLS | MySQL; as mesmas regras de acesso ficam em `api/lib/tabelas.php` |
-| Funções SQL (`rpc`) | `api/lib/rpc.php` (mesmos nomes e mensagens) |
-| Supabase Auth | `api/lib/auth.php`: senhas bcrypt, sessão em cookie HttpOnly, limite de tentativas |
-| Storage `band-files` | `api/lib/arquivos.php`: arquivos fora da pasta pública, links assinados |
-| `supabase-js` | `assets/js/gigtrack-api.js` (mesma interface; o app quase não mudou) |
-| Keepalive (projeto pausava) | não é mais necessário — o MySQL não pausa |
+| Regras de acesso (cada um só vê as próprias bandas) | `api/lib/tabelas.php` |
+| Funções do app (`create_band`, `copy_song_to_band`, `admin_*`…) | `api/lib/rpc.php` |
+| Login: senhas bcrypt, sessão em cookie HttpOnly, limite de tentativas | `api/lib/auth.php` |
+| Logos e anexos fora da pasta pública, links assinados | `api/lib/arquivos.php` |
+| Cliente usado pelo app | `assets/js/gigtrack-api.js` |
 
 Endereço da API: `/api/index.php?r=<rota>`. Toda chamada que altera dados exige o cabeçalho
-`X-GigTrack: 1` (proteção contra CSRF). As senhas antigas do Supabase (bcrypt) continuam válidas se
-os usuários forem importados.
+`X-GigTrack: 1` (proteção contra CSRF).
 
 ## Problemas comuns
 
 | Sintoma | O que fazer |
 | --- | --- |
 | `defina DB_PASS no arquivo .env` | Faltou criar o `.env` (passo 2) |
-| Porta 8080/8081/3307 em uso | Mude `APP_PORT`, `PMA_PORT` ou `DB_PORT_HOST` no `.env` |
+| Porta 8180/8181/3317 em uso | Mude `APP_PORT`, `PMA_PORT` ou `DB_PORT_HOST` no `.env` |
 | "O banco de dados está indisponível" | `docker compose logs db`; espere o MySQL terminar de iniciar |
 | Mudou a senha no `.env` e o MySQL não aceita | A senha só vale na criação do volume: `docker compose down -v` (apaga os dados) |
 | gigadmin não existe | `GIGADMIN_PASSWORD` estava vazio: `docker compose exec app php bin/gigtrack.php criar-admin gigadmin` |

@@ -19,7 +19,7 @@ ServerSignature Off
   RewriteRule ^ https://gigtrack.com.br%{REQUEST_URI} [L,R=301]
 
   # 3) Pastas do repositório que não devem ficar públicas
-  RewriteRule ^(supabase|database|bin|docker|docs|tests|cron|\.github|\.git)(/|$) - [F,L,NC]
+  RewriteRule ^(database|bin|docker|docs|tests|cron|\.github|\.git)(/|$) - [F,L,NC]
   RewriteRule ^api/(?!index\.php$|$) - [F,L,NC]
   RewriteRule (^|/)(README|CHANGELOG|LICENSE)(\.md)?$ - [F,L,NC]
   RewriteRule (^|/)(package(-lock)?\.json|composer\.(json|lock)|docker-compose[^/]*\.ya?ml|\.gitignore|\.gitattributes|\.editorconfig|\.env[^/]*|gigtrack-config\.php|[^/]+\.(bat|sh|py|sql|log))$ - [F,L,NC]
@@ -34,6 +34,7 @@ ServerSignature Off
 <IfModule mod_mime.c>
   AddType application/manifest+json .webmanifest
   AddType image/svg+xml .svg
+  AddType font/woff2 .woff2
 </IfModule>
 
 # Segurança
@@ -43,7 +44,7 @@ ServerSignature Off
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 </IfModule>
 
 # Cache: arquivos versionados (?v=) e imagens por bastante tempo; HTML sempre atualizado
@@ -58,6 +59,7 @@ ServerSignature Off
   ExpiresByType text/javascript "access plus 30 days"
   ExpiresByType image/png "access plus 30 days"
   ExpiresByType image/svg+xml "access plus 30 days"
+  ExpiresByType font/woff2 "access plus 1 year"
 </IfModule>
 <IfModule mod_headers.c>
   <FilesMatch "\.(html)$">

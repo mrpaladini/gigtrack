@@ -1,146 +1,141 @@
 # Publicar o GigTrack na Hostinger
 
-> **Atenção — versão 2.0 (MySQL) em homologação.** O site no ar ainda é a 1.4 com Supabase.
-> A 2.0 precisa de um banco MySQL e do `gigtrack-config.php` no servidor: **não envie a 2.0 para a
-> branch `main`** antes disso, senão o deploy automático publica uma versão sem banco e o site para.
-> Trabalhe na branch `homologacao` (veja `docs/HOMOLOGACAO.md`). Os passos de banco MySQL e de
-> importação dos dados do Supabase entram aqui na etapa de produção; os passos 4 e 6 abaixo
-> (Supabase e acesso automático) deixam de valer depois da troca.
+O GigTrack é um site **PHP + MySQL** que roda inteiro na Hostinger: páginas, API, banco de dados e
+arquivos (logos e anexos). Não depende de nenhum serviço externo.
 
-Tempo estimado: 20–30 minutos (mais o tempo de propagação do DNS, se o domínio estiver fora da
-Hostinger).
+| O quê | Onde fica na Hostinger |
+| --- | --- |
+| Código do site (este repositório) | `domains/gigtrack.com.br/public_html` — publicado pelo Git |
+| Configuração com senhas | `domains/gigtrack.com.br/gigtrack-config.php` — **fora** da `public_html` e do Git |
+| Logos e anexos das bandas | `domains/gigtrack.com.br/gigtrack-arquivos/` — fora da `public_html` |
+| Banco de dados | MySQL `u677463664_gigtrack`, usuário `u677463664_gtdbadmin` |
 
-Repositório: https://github.com/mrpaladini/gigtrack · Domínio: **gigtrack.com.br**
+Repositório: https://github.com/mrpaladini/gigtrack · Domínio: **gigtrack.com.br** · PHP 8.1 ou mais novo
+(hoje 8.3, com `pdo_mysql`).
 
 ---
 
-## 0. Enviar o código para o GitHub (uma vez)
+## Dia a dia: publicar uma mudança
 
-1. Extraia o `gigtrack.zip` dentro de `C:\dev\gigtrack`.
-2. Dê dois cliques em **`publicar-no-github.bat`** (precisa do [Git para Windows](https://git-scm.com/download/win)).
-   Ele cria o repositório local, faz o commit e envia para `github.com/mrpaladini/gigtrack`.
-   Na primeira vez o Git pede para entrar na conta do GitHub (janela do navegador).
+1. Faça e teste a mudança na homologação (`docs/HOMOLOGACAO.md`), na branch `homologacao`.
+2. Se mudou CSS ou JS, aumente o `?v=` dos arquivos no `index.html` e no `404.html`
+   (ex.: `?v=2.0.1` → `?v=2.0.2`), para os celulares não usarem a versão em cache.
+3. Se a mudança precisa de alteração no banco, crie um arquivo novo em `database/migrations/`
+   (ex.: `002_nova_coluna.sql`) — veja "Mudanças no banco" abaixo.
+4. Publique:
 
-Pelo terminal, o equivalente é:
-
-```bat
-cd C:\dev\gigtrack
-git init -b main
+```powershell
+cd C:\Dev\gigtrack
+git checkout homologacao
 git add -A
-git commit -m "GigTrack 1.0.0"
-git remote add origin https://github.com/mrpaladini/gigtrack.git
-git push -u origin main
+git commit -m "GigTrack 2.0.2 - descrição da mudança"
+git checkout main
+git merge homologacao
+git push origin main homologacao
+git checkout homologacao
 ```
 
-Se o repositório no GitHub já tiver algum arquivo (um README criado pelo site, por exemplo), rode
-`git pull --rebase origin main --allow-unrelated-histories` antes do `git push`.
+O deploy automático da Hostinger publica a `main` em poucos segundos.
 
-## 1. Domínio apontando para a Hostinger
+5. Confira: https://gigtrack.com.br/api/index.php?r=health deve mostrar `"ok":true` e a versão.
 
-**Se o domínio foi registrado na própria Hostinger:** nada a fazer, ele já usa o DNS da Hostinger.
+## Mudanças no banco
 
-**Se foi registrado no Registro.br:**
+O banco de produção não muda sozinho com o `git push`. Para cada arquivo novo em
+`database/migrations/`:
 
-1. No hPanel, adicione o site com o domínio `gigtrack.com.br` (*Websites → Adicionar site*).
-2. Veja os nameservers que a Hostinger indica para o domínio (normalmente
-   `ns1.dns-parking.com` e `ns2.dns-parking.com` — confira no hPanel).
-3. No [registro.br](https://registro.br) → *Painel* → domínio `gigtrack.com.br` → *DNS* →
-   *Alterar servidores DNS* → cole os dois nameservers e salve.
-4. A troca pode levar algumas horas. Enquanto isso, siga os próximos passos.
+1. hPanel → *Websites → gigtrack.com.br → Bancos de dados → Gerenciar* → **phpMyAdmin** do
+   `u677463664_gigtrack`.
+2. **Antes de tudo, faça uma cópia:** aba *Exportar* → *Executar* (guarda um `.sql` no seu computador).
+3. Aba *SQL* → cole o conteúdo do arquivo da migração → *Executar*.
+4. Registre que ela foi aplicada (troque pelo nome do arquivo, sem `.sql`):
+   ```sql
+   INSERT INTO schema_migrations (version) VALUES ('002_nova_coluna');
+   ```
 
-## 2. Configurações do site no hPanel
+Escreva as migrações de forma que possam rodar com o site no ar (adicionar coluna com valor
+padrão, criar tabela). Na homologação o container aplica as migrações sozinho a cada subida.
 
-*Websites → gigtrack.com.br → Painel*
+## Cópia de segurança
 
-- **SSL**: *Segurança → SSL* → instale o certificado gratuito para `gigtrack.com.br` e
-  `www.gigtrack.com.br`. (O `.htaccess` já força HTTPS e redireciona `www` para o domínio sem `www`.)
+- **Banco:** a Hostinger faz backups automáticos (hPanel → *Arquivos → Backups*). Antes de qualquer
+  mudança grande, exporte também pelo phpMyAdmin.
+- **Logos e anexos:** ficam em `gigtrack-arquivos/`, incluída no backup de arquivos da Hostinger.
+  Para guardar uma cópia sua: Gerenciador de arquivos → selecione a pasta → *Compactar* → baixe o `.zip`.
 
-## 3. Ligar o GitHub à Hostinger (deploy automático)
+## Administração
 
-*Websites → gigtrack.com.br → Avançado → **GIT***
+- Administrador padrão: **gigadmin** (no login, digite só `gigadmin`).
+- Contas novas ficam **aguardando liberação** até um admin clicar em **Liberar conta** (escudo no topo).
+- Esqueceu a senha? Outro admin redefine pela área administrativa. Se nenhum admin consegue entrar:
+  phpMyAdmin → aba *SQL*, com um hash gerado pelo comando abaixo na homologação:
+  ```powershell
+  docker compose exec app php -r "echo password_hash('SENHA-TEMPORARIA', PASSWORD_DEFAULT), PHP_EOL;"
+  ```
+  ```sql
+  UPDATE users SET password_hash = 'COLE-O-HASH' WHERE email = 'gigadmin@gigtrack.com.br';
+  UPDATE profiles p JOIN users u ON u.id = p.id SET p.must_change_password = 1
+   WHERE u.email = 'gigadmin@gigtrack.com.br';
+  ```
+  Tenha sempre **dois administradores** para não depender disso.
 
-1. **Repositório privado?** Na mesma tela, a Hostinger mostra uma **chave SSH**. Copie e cadastre no
-   GitHub em *github.com/mrpaladini/gigtrack → Settings → Deploy keys → Add deploy key*
-   (só leitura basta). Se o repositório for público, pule este item.
-2. **Esvazie a `public_html`**: o Git da Hostinger só instala numa pasta vazia. Em
-   *Arquivos → Gerenciador de arquivos*, apague o `default.php`/`index.php` de boas-vindas.
-3. Em *Criar um novo repositório*:
-   - Repositório: `git@github.com:mrpaladini/gigtrack.git` (privado) ou
-     `https://github.com/mrpaladini/gigtrack.git` (público)
-   - Branch: `main`
-   - Diretório: **deixe em branco** (instala direto na `public_html`)
-4. Clique em **Criar** e depois em **Deploy**. Os arquivos aparecem na `public_html`.
-5. **Deploy automático**: ainda na tela GIT, clique em *Auto Deployment* e copie a **URL do
-   webhook**. No GitHub: *Settings → Webhooks → Add webhook* → cole a URL em *Payload URL*,
-   *Content type* `application/json`, evento *Just the push event* → *Add webhook*.
+---
 
-A partir daí, todo `git push` na `main` publica o site sozinho em poucos segundos.
+## Instalação do zero (servidor novo)
 
-## 4. Supabase: liberar o novo endereço para login
+Só é preciso se o site for montado de novo em outra conta ou outro domínio.
 
-No [painel do Supabase](https://supabase.com/dashboard/project/ttaxdkoaecxomsagnoxu/auth/url-configuration)
-→ *Authentication → URL Configuration*:
+1. **Site e domínio:** hPanel → *Websites → Adicionar site* com o domínio. Se o domínio estiver no
+   Registro.br, aponte os nameservers que a Hostinger indicar. *Segurança → SSL*: instale o
+   certificado gratuito (o `.htaccess` já força HTTPS e tira o `www`).
+2. **Banco:** *Bancos de dados → MySQL* → crie o banco e o usuário (guarde a senha).
+3. **Configuração:** copie `docs/gigtrack-config.exemplo.php` para `domains/<domínio>/gigtrack-config.php`
+   (um nível acima da `public_html`) e preencha banco, usuário, senha, uma `APP_SECRET` aleatória de
+   48 caracteres e o caminho da pasta de arquivos. Não mude a `APP_SECRET` depois (os links dos
+   anexos dependem dela).
+4. **Pasta de arquivos:** crie `domains/<domínio>/gigtrack-arquivos` (fora da `public_html`).
+5. **Esquema do banco:** phpMyAdmin → *SQL* → cole `database/migrations/001_esquema_inicial.sql` →
+   *Executar*; depois:
+   ```sql
+   CREATE TABLE schema_migrations (version VARCHAR(150) NOT NULL PRIMARY KEY,
+     applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+   INSERT INTO schema_migrations (version) VALUES ('001_esquema_inicial');
+   ```
+   (Para trazer dados de outro servidor, importe o `.sql` exportado do phpMyAdmin antigo no lugar
+   deste passo, e copie a pasta `gigtrack-arquivos`.)
+6. **Código pelo Git:** *Websites → <domínio> → Avançado → GIT*.
+   - Repositório privado: copie a chave SSH mostrada ali e cadastre no GitHub em
+     *Settings → Deploy keys* (só leitura).
+   - A `public_html` precisa estar vazia (apague o `default.php` de boas-vindas).
+   - Repositório `git@github.com:mrpaladini/gigtrack.git`, branch `main`, diretório em branco →
+     *Criar* → *Deploy*.
+   - *Auto Deployment* → copie a URL do webhook → GitHub *Settings → Webhooks → Add webhook*
+     (Content type `application/json`, só o evento *push*).
+7. **Primeiro administrador** (banco vazio): crie pelo cadastro do site e libere pelo phpMyAdmin:
+   ```sql
+   UPDATE profiles SET approved = 1 WHERE id = (SELECT id FROM users WHERE email = 'seu@email.com');
+   INSERT INTO app_admins (user_id) SELECT id FROM users WHERE email = 'seu@email.com';
+   ```
+8. Confira com a lista abaixo.
 
-- **Site URL**: `https://gigtrack.com.br`
-- **Redirect URLs** (adicione):
-  - `https://gigtrack.com.br/**`
-  - `https://www.gigtrack.com.br/**`
-  - `http://localhost:8080/**` (opcional, para testar no computador)
+## Conferir depois de publicar
 
-**Cadastro sem e-mail de confirmação:** em *Authentication → Sign In / Providers → Email*, desligue
-**Confirm email** e salve. Assim ninguém recebe e-mail do Supabase ao criar conta, e a pessoa já entra
-para a tela "Conta aguardando liberação"; um administrador libera pelo escudo → **Liberar conta**.
-(Se alguém esquecer a senha, um administrador redefine pela área administrativa.)
-
-**Recomendado:** em *Authentication → Attack Protection* (ou *Password security*), ligue a proteção
-contra senhas vazadas.
-
-## 5. Conferir
-
-1. Abra **https://gigtrack.com.br** — deve aparecer a tela de login do GigTrack com cadeado.
-2. `http://gigtrack.com.br` e `https://www.gigtrack.com.br` devem redirecionar para
-   `https://gigtrack.com.br`.
-3. Crie uma conta, confirme pelo e-mail, crie uma banda, uma música e um show; gere o PDF.
-4. Numa música, cole o link do Cifra Club, salve e confira o atalho "Cifra Club" na lista.
-5. Bloqueios: `https://gigtrack.com.br/supabase/` e `https://gigtrack.com.br/README.md` devem dar
-   *403 Forbidden*.
-6. No celular: abra o site no Chrome (Android) → menu → *Instalar app*; no iPhone, Safari →
-   *Compartilhar → Adicionar à Tela de Início*.
-
-## 6. Acesso automático (para o Supabase não pausar)
-
-O plano gratuito do Supabase **pausa o projeto depois de cerca de 7 dias sem uso** — e aí o site fica
-fora do ar até alguém reativar no painel. O script `cron/keepalive.php` evita isso: de tempos em tempos
-ele abre o site, chama o login do Supabase e faz uma consulta no banco, como um visitante. Os horários
-são sorteados (a cada 2h30–3h30, minuto e segundo aleatórios, sem repetir horário).
-
-Configure uma vez no hPanel → *Websites → gigtrack.com.br → Avançado → **Cron Jobs***:
-
-1. Tipo: **PHP**.
-2. Comando / caminho do arquivo: `public_html/cron/keepalive.php`
-   (se o hPanel pedir o caminho completo: `/home/<seu-usuário>/domains/gigtrack.com.br/public_html/cron/keepalive.php`;
-   o começo aparece no Gerenciador de arquivos).
-3. Frequência: **a cada 15 minutos** (`*/15 * * * *`). O script decide sozinho quando agir; nas outras
-   chamadas ele não faz nada.
-4. Salve. Para conferir: na área administrativa (escudo) aparece "Acesso automático: último em …".
-   O primeiro acesso acontece entre 15 minutos e 1 hora depois da primeira chamada. O registro
-   detalhado fica em `cron/.keepalive.log` no Gerenciador de arquivos.
-
-Se aparecer o aviso "parado há mais de 8 horas", confira se o Cron Job continua ativo no hPanel.
-Se o projeto já estiver pausado, o script não consegue reativar: entre no painel do Supabase e clique
-em *Restore project*.
+1. https://gigtrack.com.br abre a tela de login com cadeado; `http://` e `www.` redirecionam.
+2. https://gigtrack.com.br/api/index.php?r=health → `"ok":true`, versão e `"env":"producao"`.
+3. Devem dar **403 Forbidden**: `/api/lib/base.php`, `/bin/gigtrack.php`, `/database/`,
+   `/docker-compose.yml`, `/README.md`, `/.env.example`.
+4. Entre, abra uma banda, uma música com cifra, um show; gere o PDF; envie e abra um anexo.
+5. No celular: Chrome (Android) → menu → *Instalar app*; iPhone → Safari → *Compartilhar →
+   Adicionar à Tela de Início*.
 
 ## Problemas comuns
 
 | Sintoma | Causa provável |
 | --- | --- |
-| "Configuração pendente" na tela | `assets/js/config.js` sem URL/chave do Supabase |
-| Página em branco, erro de CSP no console | Algum script novo vindo de outro domínio: libere no `Content-Security-Policy` do `.htaccess` |
-| Confirmação de e-mail abre `localhost` ou endereço antigo | Passo 4 (URLs no Supabase) |
-| Deploy do Git falha na primeira vez | `public_html` não estava vazia (passo 3.2) |
-| Mudança no CSS/JS não aparece no celular | Aumente o `?v=` dos arquivos no `index.html` |
-
-## Alternativa sem Git
-
-Baixe o repositório como ZIP (*Code → Download ZIP* no GitHub), envie pelo *Gerenciador de
-arquivos* para a `public_html` e extraia. As atualizações, nesse caso, são manuais.
+| "O banco de dados está indisponível" | `gigtrack-config.php` ausente, fora do lugar ou com senha errada (se trocou a senha do banco no hPanel, atualize o arquivo) |
+| Não abre anexos/logos ("APP_SECRET não configurado") | `APP_SECRET` vazia ou com menos de 32 caracteres no `gigtrack-config.php` |
+| Erro ao enviar arquivo | Pasta `gigtrack-arquivos` inexistente ou caminho errado em `STORAGE_DIR` |
+| Página em branco, erro de CSP no console | Algum script/fonte de outro domínio: o site só carrega arquivos dele mesmo |
+| Mudança no CSS/JS não aparece no celular | Aumente o `?v=` no `index.html` |
+| Deploy do Git falha na primeira vez | `public_html` não estava vazia |
+| "Muitas tentativas de login" | Proteção contra força bruta: espere 15 minutos |

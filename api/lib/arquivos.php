@@ -1,10 +1,10 @@
 <?php
 /**
- * GigTrack — arquivos das bandas (logos e partituras/anexos). Substitui o Supabase Storage.
+ * GigTrack — arquivos das bandas (logos e partituras/anexos).
  *
  * Os arquivos ficam numa pasta FORA do site (STORAGE_DIR), organizados como
  * <band_id>/<logos|sheets>/<nome>. O navegador só consegue abri-los por um link assinado
- * (HMAC com APP_SECRET) que vale algumas horas — igual ao createSignedUrl do Supabase.
+ * (HMAC com APP_SECRET) que vale algumas horas.
  */
 declare(strict_types=1);
 
@@ -58,7 +58,7 @@ function storage_upload(): void
     $path = (string)($_POST['path'] ?? '');
     [$bandId, $ext] = storage_parse_path($path);
     storage_require_member($bandId, $me);
-    // qualquer tipo é aceito (como no Supabase); os desconhecidos são entregues só como download
+    // qualquer tipo é aceito; os desconhecidos são entregues só como download
     if (!preg_match('/^[a-z0-9]{1,10}$/', $ext)) {
         throw new ApiError('O arquivo precisa ter uma extensão (ex.: .pdf).', 400, 'tipo_invalido');
     }
@@ -155,7 +155,7 @@ function storage_signed_url(): void
     ok($out);
 }
 
-/** Entrega o arquivo de um link assinado (não precisa de login, como no Supabase). */
+/** Entrega o arquivo de um link assinado (não precisa de login: o link já é a autorização). */
 function storage_serve(): void
 {
     $path = (string)($_GET['p'] ?? '');

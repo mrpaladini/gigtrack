@@ -82,7 +82,7 @@
 
   function open(opts) {
     injectCSS();
-    var song = opts.song, sb = opts.api || opts.supabase;
+    var song = opts.song, sb = opts.api;
     var state = {
       text: song.chord_sheet || '',
       keyGuessed: !song.chord_key && !!song.chord_sheet,

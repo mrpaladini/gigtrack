@@ -1,12 +1,12 @@
 <?php
 /**
- * GigTrack — acesso às tabelas pelo app (no lugar do PostgREST + RLS do Supabase).
+ * GigTrack — acesso às tabelas pelo app.
  *
  * O navegador manda {table, op, select, filters, order, values}. Aqui cada tabela tem:
  *  - colunas conhecidas e seus tipos;
  *  - quais colunas podem ser gravadas em insert/update;
  *  - o "escopo": o SQL que limita as linhas que o usuário logado enxerga/altera
- *    (é a mesma regra que as policies de RLS faziam no Postgres).
+ *    (cada um só vê e altera o que é das próprias bandas).
  * Nada fora destas regras chega ao banco; todos os valores vão como parâmetros preparados.
  */
 declare(strict_types=1);
@@ -251,7 +251,7 @@ function run_select(string $table, array $select, array $filters, $order, string
             throw new ApiError('Ordenação inválida.', 400, 'ordem_invalida');
         }
         $asc = !array_key_exists('asc', $o) || $o['asc'];
-        // padrão do Postgres: nulos por último no ASC e primeiro no DESC
+        // padrão: nulos por último no ASC e primeiro no DESC
         $nullsFirst = array_key_exists('nullsFirst', $o) && $o['nullsFirst'] !== null ? (bool)$o['nullsFirst'] : !$asc;
         $orderSql[] = "(t.`$col` IS NULL) " . ($nullsFirst ? 'DESC' : 'ASC');
         $orderSql[] = "t.`$col` " . ($asc ? 'ASC' : 'DESC');
