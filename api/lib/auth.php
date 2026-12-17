@@ -1,0 +1,294 @@
+<?php
+/**
+ * GigTrack — contas, login e sessões (substitui o Supabase Auth).
+ *
+ * Senhas com password_hash (bcrypt). Hashes "$2a$" vindos do Supabase continuam valendo
+ * (password_verify aceita), então dá para migrar usuários sem trocar senhas.
+ * A sessão é um token aleatório num cookie HttpOnly; o banco guarda só o SHA-256 dele.
+ */
+declare(strict_types=1);
+
+const GT_COOKIE = 'gt_sess';
+const GT_MIN_PASSWORD_SELF = 6;    // cadastro / troca da própria senha (como era no Supabase)
+const GT_MIN_PASSWORD_ADMIN = 8;   // senhas definidas pelo administrador
+const GT_LOGIN_MAX_FAILS_IP = 40;    // em 15 minutos (várias pessoas podem dividir o mesmo IP)
+const GT_LOGIN_MAX_FAILS_EMAIL = 8;  // em 15 minutos
+
+function current_user(): ?array
+{
+    static $resolved = false, $user = null;
+    if ($resolved) {
+        return $user;
+    }
+    $resolved = true;
+    $token = $_COOKIE[GT_COOKIE] ?? '';
+    if (!is_string($token) || !preg_match('/^[A-Za-z0-9_-]{40,100}$/', $token)) {
+        return null;
+    }
+    $hash = hash('sha256', $token);
+    $row = q_one(
+        'SELECT u.id, u.email, s.last_seen_at FROM sessions s JOIN users u ON u.id = s.user_id
+          WHERE s.token_hash = ? AND s.expires_at > UTC_TIMESTAMP()',
+        [$hash]
+    );
+    if (!$row) {
+        clear_session_cookie();
+        return null;
+    }
+    // renova a validade no máximo uma vez por hora (sessão "deslizante")
+    if (strtotime($row['last_seen_at'] . ' UTC') < time() - 3600) {
+        $days = max(1, (int)gt_cfg('SESSION_DAYS'));
+        q('UPDATE sessions SET last_seen_at = UTC_TIMESTAMP(), expires_at = UTC_TIMESTAMP() + INTERVAL ' . $days . ' DAY WHERE token_hash = ?', [$hash]);
+        set_session_cookie($token);
+    }
+    $user = ['id' => $row['id'], 'email' => $row['email']];
+    return $user;
+}
+
+function require_user(): array
+{
+    $u = current_user();
+    if (!$u) {
+        throw new ApiError('Sua sessão expirou. Entre de novo.', 401, 'sem_sessao');
+    }
+    return $u;
+}
+
+function uid(): string
+{
+    return require_user()['id'];
+}
+
+function set_session_cookie(string $token): void
+{
+    $days = max(1, (int)gt_cfg('SESSION_DAYS'));
+    setcookie(GT_COOKIE, $token, [
+        'expires' => time() + $days * 86400,
+        'path' => '/',
+        'secure' => is_https(),
+        'httponly' => true,
+        'samesite' => 'Lax',
+    ]);
+}
+
+function clear_session_cookie(): void
+{
+    if (headers_sent()) {
+        return;
+    }
+    setcookie(GT_COOKIE, '', ['expires' => time() - 3600, 'path' => '/', 'secure' => is_https(), 'httponly' => true, 'samesite' => 'Lax']);
+}
+
+function start_session(string $userId): void
+{
+    $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    $days = max(1, (int)gt_cfg('SESSION_DAYS'));
+    q(
+        'INSERT INTO sessions (token_hash, user_id, expires_at, ip, user_agent)
+         VALUES (?, ?, UTC_TIMESTAMP() + INTERVAL ' . $days . ' DAY, ?, ?)',
+        [hash('sha256', $token), $userId, client_ip(), substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 255)]
+    );
+    q('UPDATE users SET last_sign_in_at = UTC_TIMESTAMP() WHERE id = ?', [$userId]);
+    // limpeza ocasional
+    if (random_int(1, 50) === 1) {
+        q('DELETE FROM sessions WHERE expires_at < UTC_TIMESTAMP()');
+        q('DELETE FROM login_attempts WHERE created_at < UTC_TIMESTAMP() - INTERVAL 2 DAY');
+    }
+    set_session_cookie($token);
+}
+
+function session_payload(?array $user): ?array
+{
+    if (!$user) {
+        return null;
+    }
+    return ['user' => ['id' => $user['id'], 'email' => $user['email']]];
+}
+
+/* ------------------------------------------------------------------ permissões */
+
+function is_app_admin(?string $userId = null): bool
+{
+    $userId = $userId ?? (current_user()['id'] ?? null);
+    if (!$userId) {
+        return false;
+    }
+    return (bool)q_val('SELECT 1 FROM app_admins WHERE user_id = ?', [$userId]);
+}
+
+function require_admin(): string
+{
+    $me = uid();
+    if (!is_app_admin($me)) {
+        throw new ApiError('Acesso restrito aos administradores.', 403, 'proibido');
+    }
+    return $me;
+}
+
+function is_approved(string $userId): bool
+{
+    return (bool)q_val('SELECT approved FROM profiles WHERE id = ?', [$userId]) || is_app_admin($userId);
+}
+
+function require_approved(): string
+{
+    $me = uid();
+    if (!is_approved($me)) {
+        throw new ApiError('Sua conta ainda aguarda liberação de um administrador.', 403, 'conta_pendente');
+    }
+    return $me;
+}
+
+function is_band_member(string $bandId, string $userId): bool
+{
+    return (bool)q_val('SELECT 1 FROM band_members WHERE band_id = ? AND user_id = ?', [$bandId, $userId]);
+}
+
+function is_band_owner(string $bandId, string $userId): bool
+{
+    return (bool)q_val("SELECT 1 FROM band_members WHERE band_id = ? AND user_id = ? AND role = 'owner'", [$bandId, $userId]);
+}
+
+/* ------------------------------------------------------------------ rotas de auth */
+
+function auth_login(): void
+{
+    $p = body_json();
+    $email = normalize_login(str_param($p, 'email'));
+    $password = (string)($p['password'] ?? '');
+    $ip = client_ip();
+
+    $failsIp = (int)q_val('SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND ok = 0 AND created_at > UTC_TIMESTAMP() - INTERVAL 15 MINUTE', [$ip]);
+    $failsEmail = (int)q_val('SELECT COUNT(*) FROM login_attempts WHERE email = ? AND ok = 0 AND created_at > UTC_TIMESTAMP() - INTERVAL 15 MINUTE', [$email]);
+    if ($failsIp >= GT_LOGIN_MAX_FAILS_IP || $failsEmail >= GT_LOGIN_MAX_FAILS_EMAIL) {
+        throw new ApiError('Muitas tentativas de login. Espere 15 minutos e tente de novo.', 429, 'muitas_tentativas');
+    }
+
+    $user = $email === '' ? null : q_one('SELECT id, email, password_hash FROM users WHERE email = ?', [$email]);
+    $valid = $user && $password !== '' && password_verify($password, $user['password_hash']);
+    q('INSERT INTO login_attempts (ip, email, ok) VALUES (?, ?, ?)', [$ip, substr($email, 0, 255), $valid ? 1 : 0]);
+    if (!$valid) {
+        throw new ApiError('Usuário/e-mail ou senha incorretos.', 400, 'credenciais_invalidas');
+    }
+    // hash antigo (ex.: $2a$ do Supabase) → regrava no formato atual do PHP
+    if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
+        q('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $user['id']]);
+    }
+    start_session($user['id']);
+    ok(['session' => session_payload($user), 'user' => ['id' => $user['id'], 'email' => $user['email']]]);
+}
+
+function auth_signup(): void
+{
+    $p = body_json();
+    $email = strtolower(str_param($p, 'email'));
+    $password = (string)($p['password'] ?? '');
+    $name = mb_substr(str_param($p, 'display_name'), 0, 120);
+
+    if (!preg_match('/^[^@\s]+@[^@\s]+\.[^@\s]+$/', $email) || strlen($email) > 255) {
+        throw new ApiError('E-mail inválido.', 400, 'valor_invalido');
+    }
+    if (mb_strlen($password) < GT_MIN_PASSWORD_SELF) {
+        throw new ApiError('A senha precisa ter pelo menos ' . GT_MIN_PASSWORD_SELF . ' caracteres.', 400, 'senha_curta');
+    }
+    $ip = client_ip();
+    $recent = (int)q_val('SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND email LIKE ? AND created_at > UTC_TIMESTAMP() - INTERVAL 1 HOUR', [$ip, 'signup:%']);
+    if ($recent >= 10) {
+        throw new ApiError('Muitos cadastros a partir deste endereço. Tente mais tarde.', 429, 'muitas_tentativas');
+    }
+    q('INSERT INTO login_attempts (ip, email, ok) VALUES (?, ?, 1)', [$ip, substr('signup:' . $email, 0, 255)]);
+
+    if (q_val('SELECT 1 FROM users WHERE email = ?', [$email])) {
+        throw new ApiError('Já existe uma conta com esse e-mail.', 400, 'ja_existe');
+    }
+    if ($name === '') {
+        $name = explode('@', $email)[0];
+    }
+    $id = uuid4();
+    in_transaction(function () use ($id, $email, $password, $name) {
+        q('INSERT INTO users (id, email, password_hash, email_confirmed_at) VALUES (?, ?, ?, UTC_TIMESTAMP())',
+            [$id, $email, password_hash($password, PASSWORD_DEFAULT)]);
+        // conta nova nasce pendente: um administrador libera
+        q('INSERT INTO profiles (id, display_name, approved) VALUES (?, ?, 0)', [$id, $name]);
+    });
+    start_session($id);
+    $user = ['id' => $id, 'email' => $email];
+    ok(['session' => session_payload($user), 'user' => $user]);
+}
+
+function auth_logout(): void
+{
+    $token = $_COOKIE[GT_COOKIE] ?? '';
+    if (is_string($token) && $token !== '') {
+        q('DELETE FROM sessions WHERE token_hash = ?', [hash('sha256', $token)]);
+    }
+    clear_session_cookie();
+    ok(null);
+}
+
+function auth_session(): void
+{
+    $u = current_user();
+    ok(['session' => session_payload($u)]);
+}
+
+function auth_update_password(): void
+{
+    $me = require_user();
+    $p = body_json();
+    $password = (string)($p['password'] ?? '');
+    if (mb_strlen($password) < GT_MIN_PASSWORD_SELF) {
+        throw new ApiError('A senha precisa ter pelo menos ' . GT_MIN_PASSWORD_SELF . ' caracteres.', 400, 'senha_curta');
+    }
+    $hash = (string)q_val('SELECT password_hash FROM users WHERE id = ?', [$me['id']]);
+    if (password_verify($password, $hash)) {
+        throw new ApiError('A nova senha precisa ser diferente da atual.', 400, 'senha_igual');
+    }
+    q('UPDATE users SET password_hash = ? WHERE id = ?', [password_hash($password, PASSWORD_DEFAULT), $me['id']]);
+    q('UPDATE profiles SET must_change_password = 0 WHERE id = ?', [$me['id']]);
+    // encerra as outras sessões da pessoa (a atual continua)
+    $current = hash('sha256', (string)($_COOKIE[GT_COOKIE] ?? ''));
+    q('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', [$me['id'], $current]);
+    ok(['user' => $me]);
+}
+
+/** Cria um usuário (usado pelo admin e pelo comando bin/gigtrack.php). Devolve o id. */
+function create_user_account(string $login, string $name, string $password, bool $admin, ?string $createdBy, bool $mustChange = true): string
+{
+    $login = strtolower(trim($login));
+    if ($login === '') {
+        throw new ApiError('Informe o e-mail ou o nome de usuário.');
+    }
+    if (strpos($login, '@') !== false) {
+        if (!preg_match('/^[^@\s]+@[^@\s]+\.[^@\s]+$/', $login)) {
+            throw new ApiError('E-mail inválido.');
+        }
+        $email = $login;
+    } else {
+        if (!preg_match('/^[a-z0-9][a-z0-9._-]{2,30}$/', $login)) {
+            throw new ApiError('Nome de usuário inválido: use de 3 a 31 letras sem acento, números, ponto, hífen ou sublinhado.');
+        }
+        $email = $login . '@' . gt_cfg('LOGIN_DOMAIN');
+    }
+    if (mb_strlen($password) < GT_MIN_PASSWORD_ADMIN) {
+        throw new ApiError('A senha precisa ter pelo menos ' . GT_MIN_PASSWORD_ADMIN . ' caracteres.');
+    }
+    if (q_val('SELECT 1 FROM users WHERE email = ?', [$email])) {
+        throw new ApiError('Já existe uma conta com esse e-mail ou usuário.');
+    }
+    $name = mb_substr(trim($name), 0, 120);
+    if ($name === '') {
+        $name = explode('@', $email)[0];
+    }
+    $id = uuid4();
+    in_transaction(function () use ($id, $email, $password, $name, $admin, $createdBy, $mustChange) {
+        q('INSERT INTO users (id, email, password_hash, email_confirmed_at) VALUES (?, ?, ?, UTC_TIMESTAMP())',
+            [$id, $email, password_hash($password, PASSWORD_DEFAULT)]);
+        q('INSERT INTO profiles (id, display_name, approved, approved_at, approved_by, must_change_password)
+           VALUES (?, ?, 1, UTC_TIMESTAMP(), ?, ?)', [$id, $name, $createdBy, $mustChange ? 1 : 0]);
+        if ($admin) {
+            q('INSERT INTO app_admins (user_id, created_by) VALUES (?, ?)', [$id, $createdBy]);
+        }
+    });
+    return $id;
+}

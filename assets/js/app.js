@@ -78,23 +78,18 @@ function debounce(fn, ms){
 }
 
 /* ============================================================
-   SUPABASE CLIENT
+   CLIENTE DA API (PHP + MySQL) — ver gigtrack-api.js
    ============================================================ */
 var sb = null;
 var configOk = false;
-function initSupabase(){
+function initApi(){
   if(sb){ configOk = true; return; }
   var cfg = window.GIGTRACK_CONFIG || {};
-  var url = cfg.SUPABASE_URL, key = cfg.SUPABASE_ANON_KEY;
-  if(!url || !key || url.indexOf('COLE_AQUI') > -1 || key.indexOf('COLE_AQUI') > -1){
+  if(!window.GigTrackAPI || typeof window.GigTrackAPI.createClient !== 'function'){
     configOk = false;
     return;
   }
-  if(!window.supabase || typeof window.supabase.createClient !== 'function'){
-    configOk = false;
-    return;
-  }
-  sb = window.supabase.createClient(url, key);
+  sb = window.GigTrackAPI.createClient(cfg.API_URL || '/api/');
   configOk = true;
 }
 
@@ -214,7 +209,7 @@ function renderScreen(){
 function renderSetupNeeded(){
   return '<div class="centerscreen" style="text-align:center;max-width:440px;margin:0 auto;padding:2rem 1.2rem;">' +
     icon('warn') + '<h2 style="margin-top:.6rem;">Configuração pendente</h2>' +
-    '<p>Abra o arquivo <code>config.js</code> e cole a URL e a chave anônima do seu projeto Supabase antes de usar o GigTrack. Veja o <code>docs/DEPLOY.md</code> para o passo a passo.</p></div>';
+    '<p>Não consegui carregar o cliente da API (<code>assets/js/gigtrack-api.js</code>). Recarregue a página; se continuar, veja o <code>docs/DEPLOY.md</code>.</p></div>';
 }
 
 /* ============================================================
@@ -794,7 +789,7 @@ function openChords(id){
   if(!song || !window.CifraUI){ toast('Música não encontrada.', true); return; }
   CifraUI.open({
     song: Object.assign({}, song),
-    supabase: sb,
+    api: sb,
     onSaved: function(updated){
       cache.songs = cache.songs.map(function(s){ return s.id===updated.id ? Object.assign({}, s, updated) : s; });
       for(var k in cache.showSongs){
@@ -1096,10 +1091,6 @@ function loginLabel(email){
    ÁREA ADMINISTRATIVA (só grupo admins)
    ============================================================ */
 async function loadAdminUsers(){
-  sb.rpc('admin_keepalive_status').then(function(res){
-    cache.keepalive = (!res.error && res.data && res.data[0]) || null;
-    if(ui.screen === 'admin'){ var box = document.getElementById('keepalive-box'); if(box) box.outerHTML = renderKeepalive(); }
-  });
   var { data, error } = await sb.rpc('admin_list_users');
   if(error){ toast('Não consegui carregar os usuários: '+errMsg(error), true); cache.adminUsers = []; return; }
   cache.adminUsers = data || [];
@@ -1136,26 +1127,10 @@ function renderAdmin(){
   }).join('') || '<div class="empty"><p>Nenhum usuário encontrado.</p></div>';
   return '<div class="hero"><h1>Administração</h1><p>'+total+' usuário'+(total===1?'':'s')+' · '+admins+' administrador'+(admins===1?'':'es')+
     (pending ? ' · <strong class="pending-count">'+pending+' aguardando liberação</strong>' : '')+'. Libere contas novas, redefina senhas e gerencie quem é admin.</p></div>' +
-    renderKeepalive() +
     '<div class="toolbar"><div class="search">'+icon('search')+'<input type="text" placeholder="Buscar por nome ou e-mail" value="'+escapeHtml(ui.search||'')+'" data-action="search" aria-label="Buscar usuário"></div>' +
     '<button class="btn" data-action="admin-refresh">'+icon('users')+'Atualizar</button>' +
     '<button class="btn btn-primary" data-action="admin-new-user">'+icon('plus')+'Novo usuário</button></div>' +
     '<div class="userlist">'+rows+'</div>';
-}
-/** Monitor do acesso automático (cron da Hostinger) que impede o Supabase de pausar o projeto. */
-function renderKeepalive(){
-  var k = cache.keepalive;
-  var cls, txt;
-  if(!k){
-    cls = 'warn';
-    txt = 'Acesso automático ainda não registrado. Configure o agendador da Hostinger (veja docs/DEPLOY.md, passo 6).';
-  } else {
-    var hrs = (Date.now() - new Date(k.last_at).getTime()) / 36e5;
-    cls = hrs > 8 ? 'warn' : 'ok';
-    txt = 'Acesso automático: último em ' + fmtDateTime(k.last_at) + ' · ' + k.total + ' no total' +
-      (hrs > 8 ? ' — está parado há mais de 8 horas; confira o agendador da Hostinger.' : '.');
-  }
-  return '<div id="keepalive-box" class="keepalive '+cls+'">'+icon(cls==='ok'?'check':'clock')+'<span>'+escapeHtml(txt)+'</span></div>';
 }
 function genPassword(){
   var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -1518,7 +1493,7 @@ document.addEventListener('change', function(e){
    BOOT
    ============================================================ */
 async function boot(){
-  initSupabase();
+  initApi();
   if(!configOk){ render(); return; }
   sb.auth.onAuthStateChange(function(event, newSession){
     var wasLoggedIn = !!session;
@@ -1549,7 +1524,7 @@ async function boot(){
 }
 
 // Lê a configuração ANTES do primeiro desenho; senão a tela "Configuração pendente" pisca ao abrir.
-initSupabase();
+initApi();
 render();
 boot();
 

@@ -17,6 +17,11 @@ test-results/
 # Segredos — nunca enviar ao GitHub
 .env
 .env.*
+!.env.example
+# Export da produção (tem os hashes das senhas) — nunca no GitHub
+database/import/
+api/config.local.php
+gigtrack-config.php
 *.pem
 *.key
 
@@ -24,5 +29,5 @@ test-results/
 __pycache__/
 *.pyc
 
-# Estado e registro do acesso automático (gerados no servidor)
-cron/.keepalive-*
+# Arquivos enviados no ambiente local (se STORAGE_DIR apontar para dentro do projeto)
+gigtrack-arquivos/

@@ -1,0 +1,79 @@
+# Copie para .github/workflows/tests.yml (o Claude não consegue gravar na pasta .github):
+#   copy tests\ci-github-workflow.yml .github\workflows\tests.yml
+
+name: Testes
+
+on:
+  push:
+    branches: [main, homologacao]
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sintaxe do JavaScript
+        run: for f in assets/js/*.js; do node --check "$f"; done
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Navegador de teste
+        run: |
+          pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: App em celular, tablet e desktop
+        run: python tests/run-tests.py
+
+      - name: Guardar capturas de tela
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capturas
+          path: tests/output/
+
+  api:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: gigtrack
+          MYSQL_USER: gigtrack
+          MYSQL_PASSWORD: ci-senha
+          MYSQL_ROOT_PASSWORD: ci-root
+        ports: ['3306:3306']
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -pci-root"
+          --health-interval=5s --health-timeout=5s --health-retries=30
+    env:
+      GIGTRACK_DB_HOST: 127.0.0.1
+      GIGTRACK_DB_PASS: ci-senha
+      GIGTRACK_APP_SECRET: ci-chave-secreta-com-mais-de-32-caracteres-123
+      GIGTRACK_STORAGE_DIR: /tmp/gigtrack-arquivos
+      GIGTRACK_APP_ENV: ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sintaxe do PHP
+        run: for f in api/index.php api/lib/*.php bin/gigtrack.php; do php -l "$f"; done
+
+      - name: Migrações e admin
+        run: |
+          php bin/gigtrack.php migrar
+          php bin/gigtrack.php criar-admin gigadmin 'Senha-CI-12345' Admin
+          php bin/gigtrack.php status
+
+      - name: API PHP + MySQL
+        run: |
+          php -S 127.0.0.1:8090 -t . > /tmp/php.log 2>&1 &
+          sleep 1
+          python3 tests/test-api.py http://127.0.0.1:8090 gigadmin 'Senha-CI-12345'
+
+      - name: Log do PHP
+        if: always()
+        run: cat /tmp/php.log

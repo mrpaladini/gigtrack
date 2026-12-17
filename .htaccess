@@ -1,14 +1,15 @@
 # GigTrack — configuração do servidor (Hostinger / Apache · LiteSpeed)
 
 Options -Indexes
-DirectoryIndex index.html
+DirectoryIndex index.html index.php
 AddDefaultCharset UTF-8
 ServerSignature Off
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
 
-  # 1) Sempre HTTPS
+  # 1) Sempre HTTPS (menos no ambiente local de homologação: localhost / IP da rede)
+  RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1|\[::1\]|192\.168\.\d+\.\d+|10\.\d+\.\d+\.\d+)(:\d+)?$ [NC]
   RewriteCond %{HTTPS} !=on
   RewriteCond %{HTTP:X-Forwarded-Proto} !=https
   RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
@@ -18,9 +19,10 @@ ServerSignature Off
   RewriteRule ^ https://gigtrack.com.br%{REQUEST_URI} [L,R=301]
 
   # 3) Pastas do repositório que não devem ficar públicas
-  RewriteRule ^(supabase|docs|tests|cron|\.github|\.git)(/|$) - [F,L,NC]
+  RewriteRule ^(supabase|database|bin|docker|docs|tests|cron|\.github|\.git)(/|$) - [F,L,NC]
+  RewriteRule ^api/(?!index\.php$|$) - [F,L,NC]
   RewriteRule (^|/)(README|CHANGELOG|LICENSE)(\.md)?$ - [F,L,NC]
-  RewriteRule (^|/)(package(-lock)?\.json|composer\.(json|lock)|\.gitignore|\.gitattributes|\.editorconfig|[^/]+\.(bat|sh|py))$ - [F,L,NC]
+  RewriteRule (^|/)(package(-lock)?\.json|composer\.(json|lock)|docker-compose[^/]*\.ya?ml|\.gitignore|\.gitattributes|\.editorconfig|\.env[^/]*|gigtrack-config\.php|[^/]+\.(bat|sh|py|sql|log))$ - [F,L,NC]
 </IfModule>
 
 # Arquivos ocultos (.env, .git, etc.)
@@ -41,7 +43,7 @@ ServerSignature Off
   Header always set X-Frame-Options "SAMEORIGIN"
   Header always set Referrer-Policy "strict-origin-when-cross-origin"
   Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'self' blob: https://*.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
 </IfModule>
 
 # Cache: arquivos versionados (?v=) e imagens por bastante tempo; HTML sempre atualizado
@@ -49,6 +51,7 @@ ServerSignature Off
   ExpiresActive On
   ExpiresDefault "access plus 1 hour"
   ExpiresByType text/html "access plus 0 seconds"
+  ExpiresByType application/json "access plus 0 seconds"
   ExpiresByType application/manifest+json "access plus 1 day"
   ExpiresByType text/css "access plus 30 days"
   ExpiresByType application/javascript "access plus 30 days"

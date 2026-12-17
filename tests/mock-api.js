@@ -1,6 +1,7 @@
-/* GigTrack — Supabase SIMULADO, só para os testes automáticos (tests/run-tests.py).
- * Imita a parte do cliente supabase-js que o app usa, com os dados em memória.
- * NÃO é carregado pelo site: o teste troca o supabase-js por este arquivo no navegador.
+/* GigTrack — API SIMULADA, só para os testes automáticos (tests/run-tests.py).
+ * Imita o cliente assets/js/gigtrack-api.js (mesma interface que o app usa), com os dados em memória.
+ * NÃO é carregado pelo site: o teste troca o gigtrack-api.js por este arquivo no navegador.
+ * A API de verdade (PHP + MySQL) é testada por tests/test-api.py.
  */
 (function () {
   'use strict';
@@ -221,10 +222,6 @@
       if (args.p_admin) mem.app_admins.push({ user_id: args.p_user_id });
       return { data: null, error: null };
     }
-    if (name === 'admin_keepalive_status') {
-      if (!isAdm) return deny;
-      return { data: OPT.noKeepalive ? [] : [{ last_at: new Date(Date.now() - 50 * 60000).toISOString(), last_source: 'hostinger-cron', total: 42 }], error: null };
-    }
     if (name === 'admin_create_user') {
       if (!isAdm) return deny;
       var lg = String(args.p_login || '').trim().toLowerCase();
@@ -324,6 +321,6 @@
     signUp: async function () { await ready; if (authCb) authCb('SIGNED_IN', session); return { data: { session: session }, error: null }; }
   };
 
-  window.supabase = { createClient: function () { return { from: function (t) { return new Q(t); }, rpc: rpc, storage: storage, auth: auth }; } };
+  window.GigTrackAPI = { createClient: function () { return { from: function (t) { return new Q(t); }, rpc: rpc, storage: storage, auth: auth }; } };
 
 })();

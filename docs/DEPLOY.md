@@ -1,5 +1,12 @@
 # Publicar o GigTrack na Hostinger
 
+> **Atenção — versão 2.0 (MySQL) em homologação.** O site no ar ainda é a 1.4 com Supabase.
+> A 2.0 precisa de um banco MySQL e do `gigtrack-config.php` no servidor: **não envie a 2.0 para a
+> branch `main`** antes disso, senão o deploy automático publica uma versão sem banco e o site para.
+> Trabalhe na branch `homologacao` (veja `docs/HOMOLOGACAO.md`). Os passos de banco MySQL e de
+> importação dos dados do Supabase entram aqui na etapa de produção; os passos 4 e 6 abaixo
+> (Supabase e acesso automático) deixam de valer depois da troca.
+
 Tempo estimado: 20–30 minutos (mais o tempo de propagação do DNS, se o domínio estiver fora da
 Hostinger).
 

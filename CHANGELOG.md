@@ -1,5 +1,24 @@
 # Mudanças
 
+## 2.0.0 — 17/12/2026 · Sai o Supabase, entra MySQL (em homologação)
+
+- **Banco MySQL** (`database/migrations/001_esquema_inicial.sql`), compatível com o MySQL/MariaDB da
+  Hostinger. Mesmas tabelas e colunas de antes.
+- **API própria em PHP** (`api/`): login com sessão em cookie HttpOnly e limite de tentativas,
+  as mesmas regras de acesso do RLS (cada um só vê e altera as próprias bandas), as mesmas funções
+  (`create_band`, `copy_song_to_band`, `admin_*`…) e os arquivos (logos/anexos) numa pasta fora do
+  site, abertos por links assinados que expiram.
+- **App quase sem mudança**: `assets/js/gigtrack-api.js` tem a mesma interface do supabase-js.
+  Sai `assets/vendor/supabase-*.js`; o CSP do `.htaccess` não libera mais `*.supabase.co`.
+- **Homologação em containers**: `docker-compose.yml` com MySQL 8, PHP 8.3/Apache (lendo o mesmo
+  `.htaccess`) e phpMyAdmin; migrações e criação do gigadmin automáticas. Ver `docs/HOMOLOGACAO.md`.
+- `bin/gigtrack.php` (status, migrar, criar-admin).
+- Sai o acesso automático (`cron/keepalive.php`) e o monitor na Administração: o MySQL não pausa.
+- Testes: `tests/test-api.py` (77 verificações contra a API de verdade); o teste das telas usa
+  `tests/mock-api.js` no lugar do `mock-supabase.js`.
+- Pendente para produção: criar o banco na Hostinger, importar os dados e arquivos do Supabase,
+  `gigtrack-config.php` fora da `public_html`.
+
 ## 1.4.0 — 26/11/2026 · Troca de tom, novos usuários e acesso automático
 
 - **Troca de tom corrigida.** A tela de cifra usava o tom cadastrado da música (tom da banda) como se

@@ -1,9 +1,9 @@
-/* GigTrack — configuração pública do site (gigtrack.com.br)
+/* GigTrack — configuração pública do site
  *
- * Estes valores são PÚBLICOS por natureza: a chave "publishable" do Supabase só dá acesso ao que
- * as regras de segurança (RLS) do banco permitem. Nunca coloque aqui a chave "secret"/service_role.
+ * O app conversa com a API própria (PHP + MySQL) na pasta /api do mesmo site.
+ * As senhas do banco e a chave secreta ficam no servidor (gigtrack-config.php ou variáveis de
+ * ambiente), NUNCA aqui.
  */
 window.GIGTRACK_CONFIG = {
-  SUPABASE_URL: 'https://ttaxdkoaecxomsagnoxu.supabase.co',
-  SUPABASE_ANON_KEY: 'sb_publishable_cE5rMGnVRh-j5U2pfHqPKQ_7anYnpf_'
+  API_URL: '/api/'
 };

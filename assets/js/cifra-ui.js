@@ -1,8 +1,8 @@
 /* GigTrack — tela de cifra (ver, editar/colar, mudar o tom, salvar; atalho para o Cifra Club).
- * Depende de cifra-core.js (window.CifraCore) e do cliente Supabase já criado pelo app.
+ * Depende de cifra-core.js (window.CifraCore) e do cliente da API já criado pelo app (gigtrack-api.js).
  *
  * Uso no app.js:
- *   CifraUI.open({ song, supabase, onSaved: (songAtualizada) => recarregarMusicas() });
+ *   CifraUI.open({ song, api, onSaved: (songAtualizada) => recarregarMusicas() });
  * `song` é a linha da tabela songs (precisa de id, name, artist, song_key e das colunas chord_*).
  */
 (function () {
@@ -82,7 +82,7 @@
 
   function open(opts) {
     injectCSS();
-    var song = opts.song, sb = opts.supabase;
+    var song = opts.song, sb = opts.api || opts.supabase;
     var state = {
       text: song.chord_sheet || '',
       keyGuessed: !song.chord_key && !!song.chord_sheet,

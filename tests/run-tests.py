@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """GigTrack — testes ponta a ponta no navegador (celular, tablet e desktop).
 
-Sobe o site com um servidor local simples (Python), troca o supabase-js por um Supabase simulado em memória
-(tests/mock-supabase.js), aplica o mesmo Content-Security-Policy do .htaccess e percorre o fluxo
+Sobe o site com um servidor local simples (Python), troca o cliente da API (gigtrack-api.js) por uma API
+simulada em memória (tests/mock-api.js), aplica o mesmo Content-Security-Policy do .htaccess e percorre o fluxo
 principal: criar banda → cadastrar músicas → criar show → montar setlist → gerar PDF → abrir cifra.
 
 Em cada tamanho de tela confere que nada fica mais largo que a tela (sem rolagem lateral), que os
@@ -11,13 +11,13 @@ botões de toque têm tamanho mínimo e que não há erros no console. Salva cap
 Uso:  pip install playwright && playwright install chromium
       python3 tests/run-tests.py
 """
-import pathlib, re, socket, subprocess, sys, time
+import os, pathlib, re, socket, subprocess, sys, time
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / 'tests' / 'output'
 OUT.mkdir(parents=True, exist_ok=True)
-MOCK = (ROOT / 'tests' / 'mock-supabase.js').read_text()
+MOCK = (ROOT / 'tests' / 'mock-api.js').read_text()
 CSP = re.search(r'Content-Security-Policy "([^"]+)"', (ROOT / '.htaccess').read_text()).group(1)
 CSP = CSP.replace('; upgrade-insecure-requests', '')  # servidor local é http
 
@@ -64,7 +64,7 @@ def run_flow(browser, base, label, vp, touch):
         resp = route.fetch()
         route.fulfill(response=resp, headers={**resp.headers, 'content-security-policy': CSP})
     page.route(re.compile(r'.*/(index\.html)?(\?.*)?$'), route_html)
-    page.route('**/assets/vendor/supabase-*.js', lambda r: r.fulfill(body=MOCK, content_type='application/javascript'))
+    page.route(re.compile(r'.*/assets/js/gigtrack-api\.js(\?.*)?$'), lambda r: r.fulfill(body=MOCK, content_type='application/javascript'))
     page.route(re.compile(r'https://fonts\.(googleapis|gstatic)\.com/.*'), lambda r: r.abort())
 
     page.goto(base + '/')
@@ -184,7 +184,7 @@ def setup_routes(page, errors):
     page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.route(re.compile(r'.*/(index\.html)?(\?.*)?$'), route_html)
-    page.route('**/assets/vendor/supabase-*.js', lambda r: r.fulfill(body=MOCK, content_type='application/javascript'))
+    page.route(re.compile(r'.*/assets/js/gigtrack-api\.js(\?.*)?$'), lambda r: r.fulfill(body=MOCK, content_type='application/javascript'))
     page.route(re.compile(r'https://fonts\.(googleapis|gstatic)\.com/.*'), lambda r: r.abort())
 
 def report_errors(label, errors):
@@ -252,8 +252,6 @@ def run_admin_flow(browser, base, label, vp, touch):
     page.click('[data-action="open-admin"]')
     page.wait_for_selector('.userrow')
     check(f'[{label}] admin lista os usuários', page.locator('.userrow').count() == 3)
-    page.wait_for_function("document.getElementById('keepalive-box') && /42 no total/.test(document.getElementById('keepalive-box').textContent)", timeout=5000)
-    check(f'[{label}] monitor do acesso automático na Administração', 'keepalive ok' in page.get_attribute('#keepalive-box', 'class') + ' ' and True)
     bruno = page.locator('.userrow', has_text='Bruno')
     check(f'[{label}] conta nova aparece aguardando liberação', 'aguardando liberação' in bruno.inner_text().lower())
     check(f'[{label}] contador de contas aguardando', '1 aguardando' in page.inner_text('.hero'))
@@ -424,7 +422,7 @@ def main():
     try:
         time.sleep(0.8)
         with sync_playwright() as p:
-            browser = p.chromium.launch()
+            browser = p.chromium.launch(**({'executable_path': os.environ['GT_CHROME']} if os.environ.get('GT_CHROME') else {}))
             for label, vp, touch in VIEWPORTS:
                 for fn, nm in ((run_flow, 'fluxo completo'), (run_admin_flow, 'fluxo admin'), (run_force_password, 'troca de senha'), (run_pending, 'conta pendente'), (run_chords, 'troca de tom')):
                     try:

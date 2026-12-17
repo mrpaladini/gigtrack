@@ -17,10 +17,12 @@ Funciona no celular, no tablet e no computador, e pode ser instalado na tela ini
 
 | Parte | Tecnologia |
 | --- | --- |
-| Site | HTML, CSS e JavaScript puros — sem build, sem Node no servidor |
-| Banco, login e arquivos | [Supabase](https://supabase.com) (Postgres + Auth + Storage, com RLS) |
+| Site | HTML, CSS e JavaScript puros — sem build |
+| API, login e arquivos | PHP 8.1+ (`api/`), sessões em cookie HttpOnly, arquivos fora da pasta pública |
+| Banco | MySQL 8 / MariaDB (o da Hostinger) — esquema em `database/migrations/` |
 | PDF do setlist | jsPDF 4.2.1 (hospedado em `assets/vendor/`) |
 | Hospedagem | Hostinger, publicada a partir deste repositório (Git do hPanel) |
+| Homologação | Docker: MySQL 8 + PHP/Apache + phpMyAdmin (`docker-compose.yml`) |
 
 ## Estrutura
 
@@ -33,48 +35,56 @@ gigtrack/
 ├── robots.txt · sitemap.xml
 ├── assets/
 │   ├── css/styles.css       visual (claro/escuro automático, responsivo)
-│   ├── js/config.js         URL e chave pública do Supabase
+│   ├── js/config.js         endereço da API
+│   ├── js/gigtrack-api.js   cliente da API (login, dados, arquivos)
 │   ├── js/app.js            o app (telas, bandas, músicas, shows, PDF)
 │   ├── js/cifra-core.js     transposição de acordes
 │   ├── js/cifra-ui.js       tela de cifra
 │   ├── img/                 ícones e imagem de compartilhamento
-│   └── vendor/              supabase-js e jsPDF (cópias locais)
-├── supabase/migrations/     esquema do banco (já aplicado no Supabase)
+│   └── vendor/              jsPDF (cópia local)
+├── api/                     API em PHP (index.php + lib/ com regras de acesso)
+├── bin/gigtrack.php         comandos: status, migrar, criar-admin
+├── database/migrations/     esquema MySQL
+├── docker/ · docker-compose.yml · .env.example   ambiente de homologação
+├── supabase/migrations/     esquema antigo (histórico; referência para migrar os dados)
 ├── tests/                   testes automáticos (não vão para o ar)
+├── docs/HOMOLOGACAO.md      subir a homologação com Docker
 ├── docs/DEPLOY.md           passo a passo de publicação na Hostinger
 └── .github/workflows/       roda os testes a cada envio ao GitHub
 ```
 
-As pastas `supabase/`, `docs/` e `tests/` ficam no servidor (o Git da Hostinger copia o repositório
+As pastas `api/lib/`, `bin/`, `database/`, `docker/`, `supabase/`, `docs/` e `tests/` ficam no servidor (o Git da Hostinger copia o repositório
 inteiro), mas o `.htaccess` bloqueia o acesso a elas pelo navegador.
 
 ## Publicar
 
 Veja **[docs/DEPLOY.md](docs/DEPLOY.md)**. Em resumo: conectar este repositório no Git do hPanel
-(pasta `public_html`), ligar o deploy automático, ativar o SSL e ajustar as URLs de login no Supabase.
+(pasta `public_html`), ligar o deploy automático, ativar o SSL, criar o banco MySQL e o
+`gigtrack-config.php` fora da `public_html`.
 Depois disso, cada `git push` na branch `main` atualiza o site.
 
-## Rodar no computador
+## Rodar no computador (homologação)
 
-Qualquer servidor de arquivos estáticos serve. Com Python:
-
-```bash
-python -m http.server 8080
+```powershell
+copy .env.example .env      # e troque as senhas
+docker compose up -d --build
 ```
 
-Abra http://localhost:8080. O login usa o Supabase de verdade; para testar a criação de conta
-localmente, adicione `http://localhost:8080` em *Authentication → URL Configuration → Redirect URLs*.
+Abra http://localhost:8080 (phpMyAdmin em http://localhost:8081). Passo a passo completo em
+**[docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md)**.
 
 ## Testes
 
 ```bash
 node tests/test-cifra-core.js                     # núcleo de cifras (tom e transposição)
-bash tests/test-keepalive.sh                      # 30 dias simulados do acesso automático
+python tests/test-api.py http://localhost:8080 gigadmin "SENHA"   # API PHP + MySQL de verdade
 pip install playwright && playwright install chromium
 python3 tests/run-tests.py                        # app completo em 5 tamanhos de tela
 ```
 
-O teste do app usa um Supabase simulado (`tests/mock-supabase.js`) e confere, em celular (360 e
+O `test-api.py` roda contra a homologação e confere login, regras de acesso entre bandas, contas
+pendentes, administração, arquivos e links assinados. O teste do app usa uma API simulada
+(`tests/mock-api.js`) e confere, em celular (360 e
 390 px), tablet (768 e 1024 px) e desktop: o fluxo completo, ausência de rolagem lateral, botões com
 tamanho de dedo, campos que não dão zoom no iPhone, link do Cifra Club, PDF, tela de cifra e o
 Content-Security-Policy.
@@ -82,8 +92,8 @@ As capturas ficam em `tests/output/`.
 
 ## Atualizar arquivos CSS/JS
 
-Os arquivos são referenciados com `?v=1.1.0` no `index.html` e ficam 30 dias em cache. Ao mudar
-CSS ou JS, aumente esse número (ex.: `?v=1.1.1`) para os celulares baixarem a versão nova.
+Os arquivos são referenciados com `?v=2.0.0` no `index.html` e ficam 30 dias em cache. Ao mudar
+CSS ou JS, aumente esse número (ex.: `?v=2.0.1`) para os celulares baixarem a versão nova.
 
 ## Administração
 
@@ -92,15 +102,10 @@ CSS ou JS, aumente esse número (ex.: `?v=1.1.1`) para os celulares baixarem a v
 - Contas novas ficam **aguardando liberação** até um admin clicar em **Liberar conta**.
 - Quem está no grupo *admins* vê o ícone de escudo no topo (com o número de contas esperando) → lista
   de usuários, **Liberar conta**, **Bloquear**, **Redefinir senha** e **Tornar/Tirar admin**.
-- As permissões ficam no banco (funções `admin_*` com verificação de `app_admins`); o app só mostra
-  ou esconde os botões.
+- As permissões ficam na API (`api/lib/rpc.php`, funções `admin_*` com verificação de `app_admins`);
+  o app só mostra ou esconde os botões.
+- Criar um admin pela linha de comando: `php bin/gigtrack.php criar-admin <login>`.
 - Login por nome de usuário: um texto sem `@` vira `<usuário>@gigtrack.com.br`.
-
-## Acesso automático (Supabase não pausa)
-
-`cron/keepalive.php` roda pelo agendador (Cron Jobs) da Hostinger a cada 15 minutos e, em horários
-sorteados (a cada 2h30–3h30, sem repetir horário), acessa o site e o Supabase como um visitante.
-Configuração: `docs/DEPLOY.md`, passo 6. O último acesso aparece na área administrativa.
 
 ## Cifras e Cifra Club
 
@@ -113,5 +118,5 @@ a cifra e cole na aba *Editar*.
 
 O GigTrack começou como **Backline** (protótipo dentro do Claude, depois site na Vercel). O nome
 mudou em novembro de 2026, junto com a mudança para a Hostinger e o domínio gigtrack.com.br.
-O projeto no Supabase continua com o identificador `backline` (`ttaxdkoaecxomsagnoxu`) — o nome
-interno não aparece para os usuários.
+Até a versão 1.4 o banco, o login e os arquivos ficavam no Supabase (projeto `backline`,
+`ttaxdkoaecxomsagnoxu`). Na 2.0 (dez/2026) tudo passou para PHP + MySQL, hospedado junto com o site.
