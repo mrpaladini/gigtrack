@@ -112,6 +112,7 @@ var ui = {
   authError: '',
   authBusy: false,
   authInfo: "",
+  resetToken: (function(){ try { return new URLSearchParams(location.search).get('redefinir') || ''; } catch(e){ return ''; } })(),
   bandId: savedNav.bandId || null,
   tab: savedNav.tab || 'songs',
   showId: null,
@@ -185,6 +186,7 @@ function errMsg(err){
 function renderScreen(){
   if(!configOk) return renderSetupNeeded();
   if(ui.screen === 'loading') return '<div class="centerscreen"><div class="spinner" role="status" aria-label="Carregando"></div><p>Carregando GigTrack…</p></div>';
+  if(ui.resetToken) return renderAuth();
   if(ui.screen === 'auth') return renderAuth();
   if(profile && profile.approved === false && !isAdmin) return renderPending();
   if(profile && profile.must_change_password) return renderForcePassword();
@@ -216,25 +218,72 @@ function renderSetupNeeded(){
    AUTH SCREEN
    ============================================================ */
 function renderAuth(){
-  var isLogin = ui.authTab === 'login';
-  return '<div class="authwrap"><div class="authcard">' +
-    '<div class="brand"><span class="dot"></span>GigTrack</div>' +
-    '<p class="tagline">Repertório e setlists da banda, num só lugar.</p>' +
-    '<div class="authtabs">' +
-    '<button class="'+(isLogin?'active':'')+'" data-action="auth-tab" data-tab="login">Entrar</button>' +
-    '<button class="'+(!isLogin?'active':'')+'" data-action="auth-tab" data-tab="signup">Criar conta</button>' +
-    '</div>' +
-    '<form id="auth-form" class="authform">' +
-    (ui.authError ? '<div class="err">'+escapeHtml(ui.authError)+'</div>' : '') +
-    (ui.authInfo && !ui.authError ? '<div class="info">'+escapeHtml(ui.authInfo)+'</div>' : '') +
-    (isLogin ? '' : '<div class="field"><label class="u-label">Seu nome</label><input type="text" id="f-auth-name" placeholder="Como a banda vai te ver" required></div>') +
-    (isLogin
-      ? '<div class="field"><label class="u-label">E-mail ou usuário</label><input type="text" id="f-auth-email" required autocomplete="username" autocapitalize="off" spellcheck="false"></div>'
-      : '<div class="field"><label class="u-label">E-mail</label><input type="email" id="f-auth-email" required autocomplete="email"></div>') +
-    '<div class="field"><label class="u-label">Senha</label><input type="password" id="f-auth-pass" required minlength="6" autocomplete="'+(isLogin?'current-password':'new-password')+'"></div>' +
-    '<button type="submit" class="btn btn-primary btn-block" '+(ui.authBusy?'disabled':'')+'>' +
-    (ui.authBusy ? 'Só um instante…' : (isLogin ? 'Entrar' : 'Criar conta')) + '</button>' +
-    '</form></div></div>';
+  var tab = ui.resetToken ? 'reset' : ui.authTab;
+  var isLogin = tab === 'login';
+  var msgs = (ui.authError ? '<div class="err">'+escapeHtml(ui.authError)+'</div>' : '') +
+    (ui.authInfo && !ui.authError ? '<div class="info">'+escapeHtml(ui.authInfo)+'</div>' : '');
+  var head = '<div class="brand"><span class="dot"></span>GigTrack</div>';
+  var body;
+  if(tab === 'forgot'){
+    body = '<p class="tagline">Esqueceu a senha? Informe o e-mail da sua conta e enviaremos um link para criar uma senha nova.</p>' +
+      '<form id="auth-form" class="authform">' + msgs +
+      '<div class="field"><label class="u-label" for="f-auth-email">E-mail</label><input type="email" id="f-auth-email" required autocomplete="email"></div>' +
+      '<button type="submit" class="btn btn-primary btn-block" '+(ui.authBusy?'disabled':'')+'>'+(ui.authBusy?'Enviando…':'Enviar link')+'</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" data-action="auth-tab" data-tab="login">Voltar para o login</button>' +
+      '</form>';
+  } else if(tab === 'reset'){
+    body = '<p class="tagline">Crie uma senha nova para a sua conta.</p>' +
+      '<form id="auth-form" class="authform">' + msgs +
+      passwordFields('f-rs') +
+      '<button type="submit" class="btn btn-primary btn-block" '+(ui.authBusy?'disabled':'')+'>'+(ui.authBusy?'Salvando…':'Salvar senha nova')+'</button>' +
+      '<button type="button" class="btn btn-ghost btn-block" data-action="cancel-reset">Voltar para o login</button>' +
+      '</form>';
+  } else {
+    body = '<p class="tagline">Repertório e setlists da banda, num só lugar.</p>' +
+      '<div class="authtabs">' +
+      '<button class="'+(isLogin?'active':'')+'" data-action="auth-tab" data-tab="login">Entrar</button>' +
+      '<button class="'+(!isLogin?'active':'')+'" data-action="auth-tab" data-tab="signup">Criar conta</button>' +
+      '</div>' +
+      '<form id="auth-form" class="authform">' + msgs +
+      (isLogin ? '' : '<div class="field"><label class="u-label">Seu nome</label><input type="text" id="f-auth-name" placeholder="Como a banda vai te ver" required></div>') +
+      (isLogin
+        ? '<div class="field"><label class="u-label">E-mail ou usuário</label><input type="text" id="f-auth-email" required autocomplete="username" autocapitalize="off" spellcheck="false"></div>'
+        : '<div class="field"><label class="u-label">E-mail</label><input type="email" id="f-auth-email" required autocomplete="email"></div>') +
+      '<div class="field"><label class="u-label">Senha</label><input type="password" id="f-auth-pass" required minlength="6" autocomplete="'+(isLogin?'current-password':'new-password')+'"></div>' +
+      '<button type="submit" class="btn btn-primary btn-block" '+(ui.authBusy?'disabled':'')+'>' +
+      (ui.authBusy ? 'Só um instante…' : (isLogin ? 'Entrar' : 'Criar conta')) + '</button>' +
+      (isLogin ? '<button type="button" class="btn btn-ghost btn-block" data-action="auth-tab" data-tab="forgot">Esqueci minha senha</button>' : '') +
+      '</form>';
+  }
+  return '<div class="authwrap"><div class="authcard">' + head + body + '</div></div><div class="toastwrap" id="toastwrap"></div>';
+}
+
+async function doForgot(email){
+  if(email && email.indexOf('@') < 0){ ui.authError = 'Contas que entram só com nome de usuário não recebem e-mail. Peça a um administrador para redefinir a sua senha.'; render(); return; }
+  ui.authBusy = true; ui.authError = ''; ui.authInfo = ''; render();
+  var { error } = await sb.auth.requestPasswordReset(email);
+  ui.authBusy = false;
+  if(error){ ui.authError = errMsg(error); render(); return; }
+  ui.authTab = 'login';
+  ui.authInfo = 'Se existir uma conta com esse e-mail, enviamos um link para criar uma senha nova. Confira a caixa de entrada (e o spam). O link vale por 1 hora.';
+  render();
+}
+function clearResetToken(){
+  ui.resetToken = '';
+  try { history.replaceState(null, '', location.pathname + location.hash); } catch(e){}
+}
+async function doResetPassword(){
+  var r = readPasswordPair('f-rs');
+  if(r.error){ ui.authError = r.error; render(); return; }
+  ui.authBusy = true; ui.authError = ''; render();
+  var { error } = await sb.auth.resetPassword(ui.resetToken, r.password);
+  ui.authBusy = false;
+  if(error){ ui.authError = errMsg(error); render(); return; }
+  clearResetToken();
+  if(session){ await sb.auth.signOut(); }
+  ui.screen = 'auth'; ui.authTab = 'login';
+  ui.authInfo = 'Senha alterada! Entre com a senha nova.';
+  render();
 }
 
 /* ============================================================
@@ -1129,6 +1178,7 @@ function renderAdmin(){
     (pending ? ' · <strong class="pending-count">'+pending+' aguardando liberação</strong>' : '')+'. Libere contas novas, redefina senhas e gerencie quem é admin.</p></div>' +
     '<div class="toolbar"><div class="search">'+icon('search')+'<input type="text" placeholder="Buscar por nome ou e-mail" value="'+escapeHtml(ui.search||'')+'" data-action="search" aria-label="Buscar usuário"></div>' +
     '<button class="btn" data-action="admin-refresh">'+icon('users')+'Atualizar</button>' +
+    '<button class="btn" data-action="admin-test-email" title="Envia um e-mail de teste para o endereço de avisos">'+icon('external')+'Testar e-mail</button>' +
     '<button class="btn btn-primary" data-action="admin-new-user">'+icon('plus')+'Novo usuário</button></div>' +
     '<div class="userlist">'+rows+'</div>';
 }
@@ -1196,6 +1246,14 @@ async function adminCreateUser(){
   ui.modal = { type:'reset-done', title:'Usuário criado', password: pw, who: name.trim() || login, email: email };
   await loadAdminUsers();
   render();
+}
+async function adminTestEmail(btn){
+  if(btn){ btn.disabled = true; }
+  var { data, error } = await sb.rpc('admin_test_email', {});
+  if(btn){ btn.disabled = false; }
+  if(error){ toast(errMsg(error), true); return; }
+  if(data && data.ok) toast('E-mail de teste enviado para '+data.to+'. Confira a caixa de entrada.');
+  else toast('Não consegui enviar para '+(data&&data.to||'?')+': '+(data&&data.error||'erro desconhecido'), true);
 }
 async function adminSetAdmin(userId, makeAdmin){
   var { error } = await sb.rpc('admin_set_admin', { p_user_id: userId, p_admin: makeAdmin });
@@ -1350,10 +1408,12 @@ document.addEventListener('click', function(e){
   var action = t.getAttribute('data-action');
   switch(action){
     case 'auth-tab': ui.authTab = t.getAttribute('data-tab'); ui.authError=''; ui.authInfo=''; render(); break;
+    case 'cancel-reset': clearResetToken(); ui.authError=''; ui.authInfo=''; ui.authTab='login'; render(); break;
     case 'logout': doLogout(); break;
     case 'open-admin': openAdmin(); break;
     case 'close-admin': ui.screen='band'; ui.search=''; render(); break;
     case 'admin-refresh': loadAdminUsers().then(render); break;
+    case 'admin-test-email': adminTestEmail(t); break;
     case 'admin-new-user': ui.modal={type:'new-user'}; render(); var nf=document.getElementById('f-nu-name'); if(nf) nf.focus(); break;
     case 'admin-reset': ui.modal={type:'reset-pw', userId:t.getAttribute('data-id')}; render(); break;
     case 'admin-gen-pw': var pwf=document.getElementById('f-reset-pw'); if(pwf) pwf.value=genPassword(); break;
@@ -1421,7 +1481,9 @@ document.addEventListener('submit', function(e){
   e.preventDefault();
   if(form.id === 'pw-form'){ changeOwnPassword('f-pw', true); return; }
   if(form.id === 'auth-form'){
+    if(ui.resetToken){ doResetPassword(); return; }
     var email = document.getElementById('f-auth-email').value.trim();
+    if(ui.authTab === 'forgot'){ doForgot(email); return; }
     var pass = document.getElementById('f-auth-pass').value;
     if(ui.authTab === 'login') doLogin(email, pass);
     else doSignup(email, pass, document.getElementById('f-auth-name').value.trim());

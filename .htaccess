@@ -22,7 +22,7 @@ ServerSignature Off
   RewriteRule ^(database|bin|docker|docs|tests|cron|\.github|\.git)(/|$) - [F,L,NC]
   RewriteRule ^api/(?!index\.php$|$) - [F,L,NC]
   RewriteRule (^|/)(README|CHANGELOG|LICENSE)(\.md)?$ - [F,L,NC]
-  RewriteRule (^|/)(package(-lock)?\.json|composer\.(json|lock)|docker-compose[^/]*\.ya?ml|\.gitignore|\.gitattributes|\.editorconfig|\.env[^/]*|gigtrack-config\.php|[^/]+\.(bat|sh|py|sql|log))$ - [F,L,NC]
+  RewriteRule (^|/)(package(-lock)?\.json|composer\.(json|lock)|docker-compose[^/]*\.ya?ml|\.gitignore|\.gitattributes|\.editorconfig|\.env[^/]*|gigtrack-(config|email)\.php|[^/]+\.(bat|sh|py|sql|log))$ - [F,L,NC]
 </IfModule>
 
 # Arquivos ocultos (.env, .git, etc.)

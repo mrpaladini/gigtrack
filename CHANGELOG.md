@@ -1,5 +1,19 @@
 # Mudanças
 
+## 2.1.0 — 17/12/2026 · E-mails do site e "esqueci minha senha"
+
+- O site envia e-mails pela caixa **naoresponda@gigtrack.com.br**, direto pelo servidor de e-mail da
+  Hostinger (SMTP próprio em `api/lib/email.php`, sem bibliotecas nem serviços externos):
+  - aviso aos administradores quando alguém cria uma conta;
+  - aviso à pessoa quando a conta é liberada;
+  - **"Esqueci minha senha"** na tela de login: link por e-mail, vale 1 hora, uso único, limite de
+    pedidos; trocar a senha encerra as sessões abertas.
+- Administração: botão **Testar e-mail**. Cada envio fica registrado na tabela `email_log`.
+- Senha da caixa num arquivo separado no servidor (`gigtrack-email.php`, fora da `public_html`).
+- Banco: `database/migrations/002_emails_e_senhas.sql` (`password_resets`, `email_log`).
+- Homologação: Mailpit (http://localhost:8182) recebe os e-mails sem mandar nada para fora.
+- `bin/gigtrack.php testar-email <destino>`.
+
 ## 2.0.1 — 17/12/2026 · Site 100% independente
 
 - **No ar em produção** com o MySQL da Hostinger (dados e logos trazidos da versão anterior).

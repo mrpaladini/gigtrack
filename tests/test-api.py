@@ -293,6 +293,18 @@ def main():
     check('admin não se remove do grupo', st == 400, err)
     admin.rpc('admin_set_admin', p_user_id=uid_a, p_admin=False)
 
+    # --- esqueci minha senha (o e-mail em si é conferido no Mailpit da homologação)
+    st, data, err = anon.call('auth/forgot', {'email': ea})
+    check('esqueci a senha: resposta genérica para conta existente', st == 200 and data == {'sent': True}, err)
+    st, data2, err = anon.call('auth/forgot', {'email': 'ninguem-%s@teste.local' % tag})
+    check('esqueci a senha: mesma resposta para e-mail que não existe', st == 200 and data2 == data, err)
+    st, data, err = anon.call('auth/forgot', {'email': 't' + tag})
+    check('conta só com nome de usuário: orienta a falar com o admin', st == 400 and err['code'] == 'sem_email', err)
+    st, data, err = anon.call('auth/reset', {'token': 'x' * 43, 'password': 'qualquer123'})
+    check('link de redefinição inválido é recusado', st == 400 and err['code'] == 'link_invalido', err)
+    st, data, err = admin.rpc('admin_test_email', p_to='nao-e-email')
+    check('teste de e-mail recusa endereço inválido', st == 400, err)
+
     # --- força bruta
     bf = Client()
     codes = [bf.call('auth/login', {'email': 'ninguem-%s@teste.local' % tag, 'password': 'x'})[0] for _ in range(9)]

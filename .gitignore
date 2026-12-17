@@ -22,6 +22,7 @@ test-results/
 database/import/
 api/config.local.php
 gigtrack-config.php
+gigtrack-email.php
 *.pem
 *.key
 

@@ -19,6 +19,7 @@ Funciona no celular, no tablet e no computador, e pode ser instalado na tela ini
 | --- | --- |
 | Site | HTML, CSS e JavaScript puros — sem build |
 | API, login e arquivos | PHP 8.1+ (`api/`), sessões em cookie HttpOnly, arquivos fora da pasta pública |
+| E-mails | caixa naoresponda@gigtrack.com.br pelo SMTP da Hostinger (`api/lib/email.php`) |
 | Banco | MySQL 8 / MariaDB (o da Hostinger) — esquema em `database/migrations/` |
 | PDF do setlist | jsPDF 4.2.1 (hospedado em `assets/vendor/`) |
 | Fontes | Big Shoulders Display, Work Sans e IBM Plex Mono (hospedadas em `assets/fonts/`, licença OFL) |
@@ -71,14 +72,14 @@ copy .env.example .env      # e troque as senhas
 docker compose up -d --build
 ```
 
-Abra http://localhost:8080 (phpMyAdmin em http://localhost:8081). Passo a passo completo em
+Abra http://localhost:8180 (phpMyAdmin em http://localhost:8181, e-mails de teste em http://localhost:8182). Passo a passo completo em
 **[docs/HOMOLOGACAO.md](docs/HOMOLOGACAO.md)**.
 
 ## Testes
 
 ```bash
 node tests/test-cifra-core.js                     # núcleo de cifras (tom e transposição)
-python tests/test-api.py http://localhost:8080 gigadmin "SENHA"   # API PHP + MySQL de verdade
+python tests/test-api.py http://localhost:8180 gigadmin "SENHA"   # API PHP + MySQL de verdade
 pip install playwright && playwright install chromium
 python3 tests/run-tests.py                        # app completo em 5 tamanhos de tela
 ```

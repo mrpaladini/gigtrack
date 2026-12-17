@@ -2,7 +2,7 @@
 #
 #   1) copie .env.example para .env e troque as senhas
 #   2) docker compose up -d --build
-#   3) abra http://localhost:8180  (phpMyAdmin: http://localhost:8181)
+#   3) abra http://localhost:8180  (phpMyAdmin: http://localhost:8181 · e-mails: http://localhost:8182)
 #
 # Detalhes em docs/HOMOLOGACAO.md
 
@@ -52,6 +52,13 @@ services:
       GIGTRACK_DB_PASS: ${DB_PASS}
       GIGTRACK_APP_SECRET: ${APP_SECRET:?defina APP_SECRET no arquivo .env}
       GIGTRACK_STORAGE_DIR: /var/www/gigtrack-arquivos
+      # e-mails da homologação NÃO saem para a internet: ficam na caixa de teste (Mailpit)
+      GIGTRACK_APP_URL: http://localhost:${APP_PORT:-8180}
+      GIGTRACK_MAIL_HOST: mailpit
+      GIGTRACK_MAIL_PORT: "1025"
+      GIGTRACK_MAIL_SECURE: none
+      GIGTRACK_MAIL_FROM: naoresponda@gigtrack.com.br
+      GIGTRACK_ADMIN_NOTIFY_EMAIL: admin@homologacao.local
       # cria o gigadmin na primeira subida (troca de senha obrigatória no 1º acesso)
       GIGADMIN_PASSWORD: ${GIGADMIN_PASSWORD:-}
     volumes:
@@ -61,6 +68,13 @@ services:
       - arquivos:/var/www/gigtrack-arquivos
     ports:
       - "${APP_PORT:-8180}:80"
+
+  mailpit:
+    # caixa de e-mail de teste: tudo que o site "envia" aparece em http://localhost:8182
+    image: axllent/mailpit:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_UI_PORT:-8182}:8025"
 
   phpmyadmin:
     image: phpmyadmin:5

@@ -19,6 +19,7 @@ function rpc_handle(string $name): void
         'admin_create_user' => 'rpc_admin_create_user',
         'admin_set_admin' => 'rpc_admin_set_admin',
         'admin_set_approved' => 'rpc_admin_set_approved',
+        'admin_test_email' => 'rpc_admin_test_email',
     ];
     if (!isset($fns[$name])) {
         throw new ApiError('Função desconhecida.', 404, 'rpc_desconhecida');
@@ -232,6 +233,26 @@ function rpc_admin_set_admin(array $p): ?bool
     return null;
 }
 
+/** Manda um e-mail de teste (para o endereço informado ou para ADMIN_NOTIFY_EMAIL). */
+function rpc_admin_test_email(array $p): array
+{
+    require_admin();
+    $to = strtolower(str_param($p, 'p_to'));
+    if ($to === '') {
+        $to = strtolower(trim(explode(',', gt_cfg('ADMIN_NOTIFY_EMAIL'))[0] ?? ''));
+    }
+    if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+        throw new ApiError('Informe um e-mail válido para o teste.');
+    }
+    if (!mail_enabled()) {
+        throw new ApiError('O envio de e-mails não está configurado no servidor (MAIL_PASS).');
+    }
+    [$text, $html] = email_layout('E-mail de teste', ['Se você está lendo isto, o GigTrack consegue enviar e-mails pelo ' . gt_cfg('MAIL_FROM') . '.'], ['Abrir o GigTrack', app_url('/')]);
+    $sent = send_email($to, 'GigTrack: e-mail de teste', $text, $html, 'teste');
+    $err = $sent ? '' : (string)q_val('SELECT error FROM email_log ORDER BY id DESC LIMIT 1');
+    return ['ok' => $sent, 'to' => $to, 'error' => $err];
+}
+
 function rpc_admin_set_approved(array $p): ?bool
 {
     $me = require_admin();
@@ -243,10 +264,12 @@ function rpc_admin_set_approved(array $p): ?bool
     if (!$approved && is_app_admin($userId)) {
         throw new ApiError('Tire a pessoa do grupo de administradores antes de bloquear a conta.');
     }
-    $user = q_one('SELECT id, email FROM users WHERE id = ?', [$userId]);
+    $user = q_one("SELECT u.id, u.email, COALESCE(p.display_name, '') AS name, COALESCE(p.approved, 0) AS approved
+                     FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.id = ?", [$userId]);
     if (!$user) {
         throw new ApiError('Usuário não encontrado.');
     }
+    $wasApproved = (bool)$user['approved'];
     in_transaction(function () use ($user, $approved, $me) {
         q('INSERT IGNORE INTO profiles (id, display_name) VALUES (?, ?)', [$user['id'], explode('@', $user['email'])[0]]);
         if ($approved) {
@@ -257,5 +280,8 @@ function rpc_admin_set_approved(array $p): ?bool
             q('DELETE FROM sessions WHERE user_id = ?', [$user['id']]);
         }
     });
+    if ($approved && !$wasApproved) {
+        email_account_approved($user['email'], $user['name'] ?: explode('@', $user['email'])[0]);
+    }
     return null;
 }

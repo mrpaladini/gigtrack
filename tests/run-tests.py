@@ -257,6 +257,9 @@ def run_admin_flow(browser, base, label, vp, touch):
     page.click('[data-action="open-admin"]')
     page.wait_for_selector('.userrow')
     check(f'[{label}] admin lista os usuários', page.locator('.userrow').count() == 3)
+    page.click('[data-action="admin-test-email"]')
+    page.wait_for_function("document.getElementById('toastwrap') && /teste enviado/.test(document.getElementById('toastwrap').textContent)", timeout=5000)
+    check(f'[{label}] botão "Testar e-mail" na Administração', True)
     bruno = page.locator('.userrow', has_text='Bruno')
     check(f'[{label}] conta nova aparece aguardando liberação', 'aguardando liberação' in bruno.inner_text().lower())
     check(f'[{label}] contador de contas aguardando', '1 aguardando' in page.inner_text('.hero'))
@@ -365,6 +368,36 @@ def run_pending(browser, base, label, vp, touch):
     report_errors(label + ' pendente', errors)
     ctx.close()
 
+def run_reset(browser, base, label, vp, touch):
+    """Esqueci minha senha: link do e-mail (?redefinir=...) e pedido do link na tela de login."""
+    ctx, page = new_page(browser, vp, touch)
+    errors = []
+    setup_routes(page, errors)
+    page.goto(base + '/?redefinir=token-que-expirou-0123456789abcdefghijklmnopq')
+    page.wait_for_selector('#f-rs-new', timeout=8000)
+    check(f'[{label}] link de redefinição abre a tela de senha nova', 'senha nova' in page.inner_text('.authcard').lower())
+    page.fill('#f-rs-new', 'nova-senha-1'); page.fill('#f-rs-again', 'outra-coisa'); page.click('#auth-form button[type="submit"]')
+    check(f'[{label}] senhas diferentes são recusadas', 'não são iguais' in page.inner_text('.authcard'))
+    page.fill('#f-rs-new', 'nova-senha-1'); page.fill('#f-rs-again', 'nova-senha-1'); page.click('#auth-form button[type="submit"]')
+    page.wait_for_selector('.authform .err', timeout=5000)
+    check(f'[{label}] link expirado mostra aviso', 'expirou' in page.inner_text('.authform .err'))
+    page.goto(base + '/?redefinir=token-de-teste-valido-0123456789abcdefghijklmnop')
+    page.wait_for_selector('#f-rs-new', timeout=8000)
+    page.fill('#f-rs-new', 'nova-senha-1'); page.fill('#f-rs-again', 'nova-senha-1'); page.click('#auth-form button[type="submit"]')
+    page.wait_for_selector('.authform .info', timeout=5000)
+    check(f'[{label}] senha nova salva e volta ao login', 'Senha alterada' in page.inner_text('.authform .info') and page.locator('#f-auth-pass').count() == 1)
+    check(f'[{label}] o token sai do endereço', 'redefinir' not in page.url)
+    check(f'[{label}] senha nova chegou à API', page.evaluate('window.__mockResetDone') == 'nova-senha-1')
+    page.click('[data-action="auth-tab"][data-tab="forgot"]')
+    page.wait_for_selector('#f-auth-email')
+    page.fill('#f-auth-email', 'baterista@exemplo.com'); page.click('#auth-form button[type="submit"]')
+    page.wait_for_selector('.authform .info', timeout=5000)
+    check(f'[{label}] "esqueci minha senha" pede o link', 'enviamos um link' in page.inner_text('.authform .info') and page.evaluate('window.__mockResetRequests') == ['baterista@exemplo.com'])
+    check(f'[{label}] tela de login sem rolagem lateral', overflow(page) <= 0, f'{overflow(page)}px')
+    page.screenshot(path=str(OUT / f'{label}-esqueci-senha.png'))
+    report_errors(label + ' redefinir senha', errors)
+    ctx.close()
+
 def run_chords(browser, base, label, vp, touch):
     """Troca de tom: música cadastrada em A (tom da banda), cifra colada do Cifra Club em G."""
     ctx, page = new_page(browser, vp, touch)
@@ -429,7 +462,7 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch(**({'executable_path': os.environ['GT_CHROME']} if os.environ.get('GT_CHROME') else {}))
             for label, vp, touch in VIEWPORTS:
-                for fn, nm in ((run_flow, 'fluxo completo'), (run_admin_flow, 'fluxo admin'), (run_force_password, 'troca de senha'), (run_pending, 'conta pendente'), (run_chords, 'troca de tom')):
+                for fn, nm in ((run_flow, 'fluxo completo'), (run_admin_flow, 'fluxo admin'), (run_force_password, 'troca de senha'), (run_pending, 'conta pendente'), (run_reset, 'redefinir senha'), (run_chords, 'troca de tom')):
                     try:
                         fn(browser, f'http://127.0.0.1:{port}', label, vp, touch)
                     except Exception as e:

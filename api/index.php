@@ -13,6 +13,7 @@ require __DIR__ . '/lib/auth.php';
 require __DIR__ . '/lib/tabelas.php';
 require __DIR__ . '/lib/rpc.php';
 require __DIR__ . '/lib/arquivos.php';
+require __DIR__ . '/lib/email.php';
 
 ini_set('display_errors', '0');
 header('X-Content-Type-Options: nosniff');
@@ -61,6 +62,12 @@ try {
             break;
         case 'auth/password':
             auth_update_password();
+            break;
+        case 'auth/forgot':
+            auth_forgot_password();
+            break;
+        case 'auth/reset':
+            auth_reset_password();
             break;
         case 'db':
             db_handle();

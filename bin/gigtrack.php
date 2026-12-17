@@ -6,6 +6,8 @@
  *   php bin/gigtrack.php migrar                     aplica as migrações pendentes de database/migrations
  *   php bin/gigtrack.php criar-admin <login> [senha] [nome]
  *        cria um administrador (ex.: gigadmin). Sem senha, pergunta. A troca no 1º acesso é obrigatória.
+ *   php bin/gigtrack.php testar-email <destino>
+ *        envia um e-mail de teste com a configuração MAIL_* (na homologação ele aparece no Mailpit).
  *   php bin/gigtrack.php senha <login> [senha]
  *        redefine a senha de alguém (troca obrigatória no próximo acesso) e encerra as sessões.
  *
@@ -20,6 +22,7 @@ if (PHP_SAPI !== 'cli') {
 
 require __DIR__ . '/../api/lib/base.php';
 require __DIR__ . '/../api/lib/auth.php';
+require __DIR__ . '/../api/lib/email.php';
 
 function out(string $msg): void
 {
@@ -196,8 +199,16 @@ try {
         case 'senha':
             cmd_senha(array_slice($argv, 2));
             break;
+        case 'testar-email':
+            $to = $argv[2] ?? '';
+            [$t, $h] = email_layout('E-mail de teste', ['Enviado pelo comando bin/gigtrack.php testar-email.'], ['Abrir o GigTrack', app_url('/')]);
+            if (!send_email($to, 'GigTrack: e-mail de teste', $t, $h, 'teste')) {
+                fail('não enviou: ' . q_val('SELECT error FROM email_log ORDER BY id DESC LIMIT 1'));
+            }
+            out("E-mail de teste enviado para $to.");
+            break;
         default:
-            fail("comando desconhecido: $cmd (use status, migrar, criar-admin ou senha)");
+            fail("comando desconhecido: $cmd (use status, migrar, criar-admin, senha ou testar-email)");
     }
 } catch (ApiError $e) {
     fail($e->getMessage());

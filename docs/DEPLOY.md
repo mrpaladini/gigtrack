@@ -7,8 +7,10 @@ arquivos (logos e anexos). Não depende de nenhum serviço externo.
 | --- | --- |
 | Código do site (este repositório) | `domains/gigtrack.com.br/public_html` — publicado pelo Git |
 | Configuração com senhas | `domains/gigtrack.com.br/gigtrack-config.php` — **fora** da `public_html` e do Git |
+| Senha do e-mail do site | `domains/gigtrack.com.br/gigtrack-email.php` — fora da `public_html` e do Git |
 | Logos e anexos das bandas | `domains/gigtrack.com.br/gigtrack-arquivos/` — fora da `public_html` |
 | Banco de dados | MySQL `u677463664_gigtrack`, usuário `u677463664_gtdbadmin` |
+| E-mails do site | caixa `naoresponda@gigtrack.com.br` (e-mail da Hostinger), SMTP `smtp.hostinger.com:465` |
 
 Repositório: https://github.com/mrpaladini/gigtrack · Domínio: **gigtrack.com.br** · PHP 8.1 ou mais novo
 (hoje 8.3, com `pdo_mysql`).
@@ -56,6 +58,27 @@ O banco de produção não muda sozinho com o `git push`. Para cada arquivo novo
 Escreva as migrações de forma que possam rodar com o site no ar (adicionar coluna com valor
 padrão, criar tabela). Na homologação o container aplica as migrações sozinho a cada subida.
 
+## E-mails do site
+
+O site envia e-mails pela caixa **naoresponda@gigtrack.com.br**, pelo servidor de e-mail da própria
+Hostinger (nada de serviço externo):
+
+| Quando | Para quem |
+| --- | --- |
+| Alguém cria uma conta | `ADMIN_NOTIFY_EMAIL` (hoje `contato@gigtrack.com.br`) e admins com e-mail de verdade |
+| Um admin libera a conta | a pessoa |
+| "Esqueci minha senha" na tela de login | a pessoa (link vale 1 hora, uso único) |
+
+- Contas que entram só com nome de usuário (`gigadmin`, `arthur`…) não têm caixa de e-mail: não
+  recebem nada, e quem esquece a senha pede a um admin.
+- **Testar:** Administração (escudo) → **Testar e-mail** — manda um e-mail para `ADMIN_NOTIFY_EMAIL`.
+- **Algo não chegou?** phpMyAdmin → tabela `email_log` (cada envio, com o erro se houver).
+- **Trocou a senha da caixa** no hPanel (*E-mails → naoresponda → Alterar senha*)? Atualize
+  `MAIL_PASS` em `domains/gigtrack.com.br/gigtrack-email.php` (Gerenciador de arquivos), senão os
+  envios param.
+- A caixa `naoresponda` não precisa ser lida; respostas vão para `contato@` (cabeçalho *Reply-To*).
+- O plano de e-mail do gigtrack.com.br vence em **29/11/2027** — renove junto com a hospedagem.
+
 ## Cópia de segurança
 
 - **Banco:** a Hostinger faz backups automáticos (hPanel → *Arquivos → Backups*). Antes de qualquer
@@ -94,6 +117,9 @@ Só é preciso se o site for montado de novo em outra conta ou outro domínio.
    48 caracteres e o caminho da pasta de arquivos. Não mude a `APP_SECRET` depois (os links dos
    anexos dependem dela).
 4. **Pasta de arquivos:** crie `domains/<domínio>/gigtrack-arquivos` (fora da `public_html`).
+   **E-mail:** crie a caixa `naoresponda@<domínio>` no hPanel e o arquivo
+   `domains/<domínio>/gigtrack-email.php` com
+   `<?php return ['MAIL_USER' => 'naoresponda@<domínio>', 'MAIL_PASS' => '<senha da caixa>'];`
 5. **Esquema do banco:** phpMyAdmin → *SQL* → cole `database/migrations/001_esquema_inicial.sql` →
    *Executar*; depois:
    ```sql
@@ -101,6 +127,7 @@ Só é preciso se o site for montado de novo em outra conta ou outro domínio.
      applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
    INSERT INTO schema_migrations (version) VALUES ('001_esquema_inicial');
    ```
+   Repita com cada arquivo seguinte de `database/migrations/` (`002_…`, `003_…`), em ordem.
    (Para trazer dados de outro servidor, importe o `.sql` exportado do phpMyAdmin antigo no lugar
    deste passo, e copie a pasta `gigtrack-arquivos`.)
 6. **Código pelo Git:** *Websites → <domínio> → Avançado → GIT*.
@@ -139,3 +166,4 @@ Só é preciso se o site for montado de novo em outra conta ou outro domínio.
 | Mudança no CSS/JS não aparece no celular | Aumente o `?v=` no `index.html` |
 | Deploy do Git falha na primeira vez | `public_html` não estava vazia |
 | "Muitas tentativas de login" | Proteção contra força bruta: espere 15 minutos |
+| E-mails não chegam | Administração → *Testar e-mail*; veja o erro na tabela `email_log`. Senha da caixa errada em `gigtrack-email.php` é o mais comum. Confira também o spam |

@@ -222,6 +222,10 @@
       if (args.p_admin) mem.app_admins.push({ user_id: args.p_user_id });
       return { data: null, error: null };
     }
+    if (name === 'admin_test_email') {
+      if (!isAdm) return deny;
+      return { data: { ok: true, to: 'contato@gigtrack.com.br', error: '' }, error: null };
+    }
     if (name === 'admin_create_user') {
       if (!isAdm) return deny;
       var lg = String(args.p_login || '').trim().toLowerCase();
@@ -310,6 +314,11 @@
       return { data: { subscription: { unsubscribe: function () {} } } };
     },
     signOut: async function () { var s = session; session = null; if (authCb) authCb('SIGNED_OUT', null); session = s; },
+    requestPasswordReset: async function (email) { window.__mockResetRequests = (window.__mockResetRequests || []).concat([email]); return { data: { sent: true }, error: null }; },
+    resetPassword: async function (token, password) {
+      if (token !== 'token-de-teste-valido-0123456789abcdefghijklmnop') return { data: null, error: { message: 'Este link expirou ou já foi usado. Peça um novo em "Esqueci minha senha".' } };
+      window.__mockResetDone = password; return { data: { reset: true }, error: null };
+    },
     updateUser: async function (attrs) {
       await ready;
       if (attrs && attrs.password && attrs.password.length < 6) return { data: null, error: { message: 'Password should be at least 6 characters.' } };

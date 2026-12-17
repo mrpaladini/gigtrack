@@ -8,6 +8,7 @@ computador:
 | `app` | PHP 8.3 + Apache, lendo o mesmo `.htaccess` da Hostinger | http://localhost:8180 |
 | `db` | MySQL 8.0 (dados num volume do Docker) | `localhost:3317` (só no seu computador) |
 | `phpmyadmin` | phpMyAdmin para ver/editar o banco | http://localhost:8181 |
+| `mailpit` | Caixa de e-mail de teste: todo e-mail que o site "envia" aparece aqui | http://localhost:8182 |
 
 O código do site **não é copiado** para dentro do container: a pasta `C:\Dev\gigtrack` é montada
 direto. Editou um arquivo, é só recarregar o navegador.
@@ -73,6 +74,13 @@ aqui e só então junte na `main` (passo a passo em `docs/DEPLOY.md`).
 O export da produção tem os hashes das senhas: guarde fora do Git (a pasta `database/import/` já
 está no `.gitignore`).
 
+## E-mails na homologação
+
+Nenhum e-mail sai para a internet: o site manda tudo para o **Mailpit**
+(http://localhost:8182). Crie uma conta, libere pela Administração ou use "Esqueci minha senha" e
+veja a mensagem chegar ali — os links dos e-mails apontam para http://localhost:8180.
+Teste rápido: `docker compose exec app php bin/gigtrack.php testar-email voce@exemplo.com`.
+
 ## Comandos do dia a dia
 
 ```powershell
@@ -90,7 +98,7 @@ docker compose down -v                              # APAGA banco e arquivos da 
 ## Testes
 
 ```powershell
-# API de verdade (PHP + MySQL): 77 verificações de login, permissões, arquivos, admin
+# API de verdade (PHP + MySQL): 82 verificações de login, permissões, arquivos, admin
 python tests/test-api.py http://localhost:8180 gigadmin "SENHA-ATUAL-DO-GIGADMIN"
 
 # Telas (API simulada, não precisa do Docker)
@@ -118,7 +126,7 @@ Endereço da API: `/api/index.php?r=<rota>`. Toda chamada que altera dados exige
 | Sintoma | O que fazer |
 | --- | --- |
 | `defina DB_PASS no arquivo .env` | Faltou criar o `.env` (passo 2) |
-| Porta 8180/8181/3317 em uso | Mude `APP_PORT`, `PMA_PORT` ou `DB_PORT_HOST` no `.env` |
+| Porta 8180/8181/8182/3317 em uso | Mude `APP_PORT`, `PMA_PORT`, `MAIL_UI_PORT` ou `DB_PORT_HOST` no `.env` |
 | "O banco de dados está indisponível" | `docker compose logs db`; espere o MySQL terminar de iniciar |
 | Mudou a senha no `.env` e o MySQL não aceita | A senha só vale na criação do volume: `docker compose down -v` (apaga os dados) |
 | gigadmin não existe | `GIGADMIN_PASSWORD` estava vazio: `docker compose exec app php bin/gigtrack.php criar-admin gigadmin` |

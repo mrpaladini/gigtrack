@@ -127,6 +127,10 @@
         emit('SIGNED_OUT', null);
         return { error: r.error && r.error.code !== 'rede' ? r.error : null };
       },
+      /** Pede o link de "esqueci minha senha" por e-mail. */
+      requestPasswordReset: function (email) { return request('auth/forgot', { email: email }); },
+      /** Cria a senha nova a partir do token do link. */
+      resetPassword: function (token, password) { return request('auth/reset', { token: token, password: password }); },
       updateUser: async function (attrs) {
         if (!attrs || !attrs.password) return { data: null, error: { message: 'Nada para alterar.', code: 'valor_invalido' } };
         return request('auth/password', { password: attrs.password });

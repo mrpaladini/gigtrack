@@ -4,7 +4,7 @@
  */
 declare(strict_types=1);
 
-const GT_VERSION = '2.0.0';
+const GT_VERSION = '2.1.0';
 
 final class ApiError extends Exception
 {
@@ -25,6 +25,8 @@ final class ApiError extends Exception
  *  2) arquivo PHP indicado em GIGTRACK_CONFIG_FILE;
  *  3) gigtrack-config.php UM NÍVEL ACIMA da pasta do site (Hostinger: fora da public_html);
  *  4) api/config.local.php (só para desenvolvimento; fora do Git).
+ * Além disso, se existir gigtrack-email.php ao lado do gigtrack-config.php, as chaves dele
+ * (MAIL_*) são somadas — assim a senha do e-mail fica num arquivo separado.
  */
 function gt_config(): array
 {
@@ -44,6 +46,16 @@ function gt_config(): array
         'STORAGE_DIR' => dirname($root) . '/gigtrack-arquivos',
         'LOGIN_DOMAIN' => 'gigtrack.com.br',
         'SESSION_DAYS' => '30',
+        // e-mail (SMTP da Hostinger)
+        'APP_URL' => 'https://gigtrack.com.br',
+        'MAIL_HOST' => 'smtp.hostinger.com',
+        'MAIL_PORT' => '465',
+        'MAIL_SECURE' => 'ssl',
+        'MAIL_USER' => 'naoresponda@gigtrack.com.br',
+        'MAIL_PASS' => '',
+        'MAIL_FROM' => 'naoresponda@gigtrack.com.br',
+        'MAIL_FROM_NAME' => 'GigTrack',
+        'ADMIN_NOTIFY_EMAIL' => '',
     ];
     $file = [];
     $candidates = array_filter([
@@ -56,6 +68,13 @@ function gt_config(): array
             $loaded = require $path;
             if (is_array($loaded)) {
                 $file = $loaded;
+            }
+            $extra = dirname($path) . '/gigtrack-email.php';
+            if (is_file($extra)) {
+                $loadedMail = require $extra;
+                if (is_array($loadedMail)) {
+                    $file = array_merge($file, $loadedMail);
+                }
             }
             break;
         }

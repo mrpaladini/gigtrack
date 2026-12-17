@@ -212,7 +212,69 @@ function auth_signup(): void
     });
     start_session($id);
     $user = ['id' => $id, 'email' => $email];
+    notify_admins_new_signup($name, $email);
     ok(['session' => session_payload($user), 'user' => $user]);
+}
+
+/**
+ * "Esqueci minha senha": manda um link por e-mail. A resposta é sempre a mesma, exista a conta
+ * ou não (para ninguém descobrir quais e-mails estão cadastrados).
+ */
+function auth_forgot_password(): void
+{
+    $p = body_json();
+    $email = normalize_login(str_param($p, 'email'));
+    $ip = client_ip();
+    $generic = ['sent' => true];
+    if ($email === '') {
+        throw new ApiError('Informe o seu e-mail.', 400, 'valor_invalido');
+    }
+    if (!is_real_mailbox($email)) {
+        throw new ApiError('Contas que entram só com nome de usuário não recebem e-mail. Peça a um administrador para redefinir a sua senha.', 400, 'sem_email');
+    }
+    $recentIp = (int)q_val("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND email LIKE 'reset:%' AND created_at > UTC_TIMESTAMP() - INTERVAL 1 HOUR", [$ip]);
+    $recentEmail = (int)q_val('SELECT COUNT(*) FROM login_attempts WHERE email = ? AND created_at > UTC_TIMESTAMP() - INTERVAL 1 HOUR', ['reset:' . $email]);
+    q('INSERT INTO login_attempts (ip, email, ok) VALUES (?, ?, 1)', [$ip, substr('reset:' . $email, 0, 255)]);
+    if ($recentIp >= 10 || $recentEmail >= 3) {
+        ok($generic);  // sem dizer nada: só não manda mais e-mails por um tempo
+        return;
+    }
+    $user = q_one("SELECT u.id, u.email, COALESCE(p.display_name, '') AS name FROM users u LEFT JOIN profiles p ON p.id = u.id WHERE u.email = ?", [$email]);
+    if ($user) {
+        $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        q('INSERT INTO password_resets (token_hash, user_id, expires_at, ip) VALUES (?, ?, UTC_TIMESTAMP() + INTERVAL 1 HOUR, ?)',
+            [hash('sha256', $token), $user['id'], $ip]);
+        email_password_reset($user['email'], $user['name'] ?: explode('@', $user['email'])[0], $token);
+    }
+    ok($generic);
+}
+
+/** Troca a senha a partir do link do e-mail. Encerra todas as sessões da pessoa. */
+function auth_reset_password(): void
+{
+    $p = body_json();
+    $token = (string)($p['token'] ?? '');
+    $password = (string)($p['password'] ?? '');
+    if (!preg_match('/^[A-Za-z0-9_-]{40,60}$/', $token)) {
+        throw new ApiError('Link inválido. Peça um novo em "Esqueci minha senha".', 400, 'link_invalido');
+    }
+    if (mb_strlen($password) < GT_MIN_PASSWORD_SELF) {
+        throw new ApiError('A senha precisa ter pelo menos ' . GT_MIN_PASSWORD_SELF . ' caracteres.', 400, 'senha_curta');
+    }
+    $hash = hash('sha256', $token);
+    $row = q_one('SELECT user_id FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > UTC_TIMESTAMP()', [$hash]);
+    if (!$row) {
+        throw new ApiError('Este link expirou ou já foi usado. Peça um novo em "Esqueci minha senha".', 400, 'link_invalido');
+    }
+    in_transaction(function () use ($row, $hash, $password) {
+        q('UPDATE users SET password_hash = ?, email_confirmed_at = COALESCE(email_confirmed_at, UTC_TIMESTAMP()) WHERE id = ?',
+            [password_hash($password, PASSWORD_DEFAULT), $row['user_id']]);
+        q('UPDATE profiles SET must_change_password = 0 WHERE id = ?', [$row['user_id']]);
+        q('UPDATE password_resets SET used_at = UTC_TIMESTAMP() WHERE user_id = ? AND used_at IS NULL', [$row['user_id']]);
+        q('DELETE FROM sessions WHERE user_id = ?', [$row['user_id']]);
+    });
+    clear_session_cookie();
+    ok(['reset' => true]);
 }
 
 function auth_logout(): void
