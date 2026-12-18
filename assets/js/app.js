@@ -32,6 +32,7 @@ function icon(name){
     clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>',
     shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6Z"/><path d="M9 12l2 2 4-4"/>',
+    guitar:'<path d="M19 3l2 2-5.5 5.5"/><path d="M13.5 8.5l2 2"/><path d="M11 10.5c-1.6-1.6-4.4-1.4-5.8.5-.8 1-.9 2.1-1.9 2.6-1.4.8-1.6 2.9-.3 4.2l1.2 1.2c1.3 1.3 3.4 1.1 4.2-.3.5-1 1.6-1.1 2.6-1.9 1.9-1.4 2.1-4.2.5-5.8Z"/><circle cx="9" cy="15" r="1.2"/>',
     copy:'<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'
   }[name] || '';
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>';
@@ -121,7 +122,8 @@ var ui = {
   modal: null,
   busy: false
 };
-var cache = { bands: [], members: [], songs: [], shows: [], showSongs: {}, signedUrls: {}, adminUsers: [] };
+function emptyCache(){ return { bands: [], members: [], songs: [], shows: [], showSongs: {}, signedUrls: {}, adminUsers: [], instruments: [], musicians: [], lineup: {} }; }
+var cache = emptyCache();
 var pendingLogoFile = null, pendingSheetFile = null;
 
 /* ============================================================
@@ -133,10 +135,13 @@ function render(){
   var kept = snapshotForm();
   document.getElementById('app').innerHTML = renderScreen();
   restoreForm(kept);
-  focusFirstField();
+  var sig = formSig();
+  if(sig && sig !== lastFocusSig) focusFirstField();
+  lastFocusSig = sig;
 }
+var lastFocusSig = '';
 function formSig(){
-  if(ui.modal) return 'modal|' + ui.modal.type + '|' + (ui.modal.id || ui.modal.songId || ui.modal.userId || ui.modal.showId || '');
+  if(ui.modal) return 'modal|' + ui.modal.type + '|' + (ui.modal.id || ui.modal.songId || ui.modal.userId || ui.modal.showId || ui.modal.musicianId || ui.modal.instrumentId || '');
   if(document.getElementById('auth-form')) return 'auth|' + ui.authTab;
   if(document.getElementById('pw-form')) return 'pw';
   return '';
@@ -161,9 +166,50 @@ function restoreForm(kept){
   });
 }
 function focusFirstField(){
-  var f = document.querySelector('.modal input, .modal textarea, .authform input');
+  // no celular, abrir o teclado sozinho atrapalha mais do que ajuda
+  if(window.matchMedia && window.matchMedia('(pointer:coarse)').matches && ui.modal) return;
+  var f = document.querySelector('.modal input:not([type=checkbox]), .modal textarea, .authform input');
   if(f){ try{ f.focus({preventScroll:true}); }catch(e){ f.focus(); } }
 }
+/* ---------- Rascunho do formulário aberto ----------
+ * Celular troca de app (ex.: para copiar o link do Cifra Club ou escolher um arquivo) e o
+ * navegador pode recarregar a página ao voltar. O que estava digitado fica guardado aqui e o
+ * formulário reabre sozinho. Some ao salvar ou cancelar.
+ */
+var DRAFT_KEY = 'gigtrack_draft_v1', DRAFT_TYPES = { song: 1, show: 1, musician: 1 };
+function saveDraft(){
+  if(!ui.modal || !DRAFT_TYPES[ui.modal.type] || !ui.bandId) return;
+  var snap = snapshotForm();
+  if(!snap) return;
+  var m = ui.modal;
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ bandId: ui.bandId, tab: ui.tab, showId: ui.showId || null, at: Date.now(),
+      modal: { type: m.type, songId: m.songId || null, showId: m.showId || null, musicianId: m.musicianId || null }, vals: snap.vals }));
+  } catch(e){}
+}
+var saveDraftSoon = debounce(saveDraft, 250);
+function clearDraft(){ try { localStorage.removeItem(DRAFT_KEY); } catch(e){} }
+function restoreDraft(){
+  var d = null;
+  try { d = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null'); } catch(e){}
+  if(!d || !d.modal || !DRAFT_TYPES[d.modal.type]) return false;
+  var stale = Date.now() - (d.at||0) > 24*3600*1000;
+  var gone = d.bandId !== ui.bandId ||
+    (d.modal.songId && !getSong(d.modal.songId)) || (d.modal.showId && !getShow(d.modal.showId)) ||
+    (d.modal.musicianId && !getMusician(d.modal.musicianId));
+  if(stale || gone){ clearDraft(); return false; }
+  ui.tab = d.tab || ui.tab;
+  ui.showId = d.showId && getShow(d.showId) ? d.showId : null;
+  ui.modal = d.modal;
+  pendingSheetFile = null;
+  render();
+  restoreForm({ sig: formSig(), vals: d.vals || {} });
+  var cf = document.getElementById('f-song-cifra-url');
+  if(cf) cf.dispatchEvent(new Event('input', { bubbles: true }));
+  toast('Recuperei o cadastro que estava em andamento. Confira e salve.');
+  return true;
+}
+
 function toast(msg, isErr){
   var wrap = document.getElementById('toastwrap');
   if(!wrap){
@@ -412,7 +458,10 @@ function renderBandTab(band){
        (isOwner ? '<button class="iconbtn btn-danger" data-action="remove-member" data-id="'+m.user_id+'" aria-label="Remover integrante">'+icon('close')+'</button>' : '')) +
       '</div>';
   }).join('');
-  return '<div class="modal-body" style="padding:0;max-width:460px;">' +
+  return '<div class="bandsettings">' +
+    renderRosterSection(band) +
+    '<div class="modal-body" style="padding:0;max-width:460px;">' +
+    '<h3 class="sectiontitle">'+icon('band')+'Dados da banda</h3>' +
     '<div class="field"><label class="u-label">Nome da banda</label>' +
     '<input type="text" value="'+escapeHtml(band.name)+'" id="band-name-input"></div>' +
     '<div class="field"><label class="u-label">Logo</label><div class="logoupload">' +
@@ -420,7 +469,8 @@ function renderBandTab(band){
     '<label class="btn">'+icon('upload')+'Trocar logo<input type="file" accept="image/*" style="display:none" id="band-logo-input"></label>' +
     '</div><div class="hint">PNG ou JPG. A imagem é redimensionada automaticamente.</div></div>' +
     '<button class="btn btn-primary" data-action="save-band-name" style="align-self:flex-start;">'+icon('check')+'Salvar nome</button>' +
-    '<div class="field"><label class="u-label">Integrantes com acesso</label><div class="memberlist">'+memberRows+'</div></div>' +
+    '<div class="field"><label class="u-label">Contas com acesso ao GigTrack</label><div class="memberlist">'+memberRows+'</div>' +
+    '<div class="hint">Quem pode ver e editar o repertório e os shows desta banda.</div></div>' +
     '<div class="field"><label class="u-label">Convidar alguém</label>' +
     '<button class="btn" data-action="gen-invite" data-id="'+band.id+'">'+icon('users')+'Gerar código de convite</button>' +
     (ui.lastInviteCode ? '<div class="invitebox" style="margin-top:.6rem;"><span class="code mono">'+escapeHtml(ui.lastInviteCode)+'</span>' +
@@ -431,7 +481,65 @@ function renderBandTab(band){
       '<button class="btn btn-danger" data-action="delete-band" data-id="'+band.id+'">'+icon('trash')+'Excluir banda</button>' :
       '<button class="btn btn-danger" data-action="leave-band" data-id="'+band.id+'">'+icon('logout')+'Sair da banda</button>') +
     '</div>' +
+    '</div></div>';
+}
+
+/* ---------- Integrantes e instrumentos (aba Banda) ---------- */
+function bandInstruments(bandId){ return cache.instruments.filter(function(i){ return i.band_id===bandId; }); }
+function bandMusicians(bandId){ return cache.musicians.filter(function(m){ return m.band_id===bandId; }); }
+function getInstrument(id){ return cache.instruments.find(function(i){ return i.id===id; }); }
+function getMusician(id){ return cache.musicians.find(function(m){ return m.id===id; }); }
+function musicianInstrumentNames(m){
+  return bandInstruments(m.band_id).filter(function(i){ return (m.instrument_ids||[]).indexOf(i.id)>-1; }).map(function(i){ return i.name; });
+}
+function renderRosterSection(band){
+  var insts = bandInstruments(band.id), mus = bandMusicians(band.id);
+  var musRows = mus.map(function(m){
+    var names = musicianInstrumentNames(m);
+    return '<div class="rosterrow"><div class="rinfo"><div class="rname">'+escapeHtml(m.name)+'</div>' +
+      '<div class="rchips">'+(names.length ? names.map(function(n){ return '<span class="pill">'+escapeHtml(n)+'</span>'; }).join('') :
+        '<span class="hint" style="margin:0;">Nenhum instrumento marcado</span>')+'</div></div>' +
+      '<div class="rowactions"><button class="iconbtn" data-action="edit-musician" data-id="'+m.id+'" aria-label="Editar '+escapeHtml(m.name)+'">'+icon('edit')+'</button>' +
+      '<button class="iconbtn btn-danger" data-action="delete-musician" data-id="'+m.id+'" aria-label="Excluir '+escapeHtml(m.name)+'">'+icon('trash')+'</button></div></div>';
+  }).join('') || '<div class="empty slim">'+icon('users')+'<p>Nenhum integrante cadastrado. Cadastre quem toca na banda e o que cada um toca.</p></div>';
+  var instChips = insts.map(function(i){
+    var n = bandMusicians(band.id).filter(function(m){ return (m.instrument_ids||[]).indexOf(i.id)>-1; }).length;
+    return '<span class="instchip"><button type="button" class="instname" data-action="edit-instrument" data-id="'+i.id+'" title="Renomear">'+escapeHtml(i.name) +
+      (n ? ' <span class="muted mono">'+n+'</span>' : '')+'</button>' +
+      '<button type="button" class="instdel" data-action="delete-instrument" data-id="'+i.id+'" aria-label="Excluir '+escapeHtml(i.name)+'">'+icon('close')+'</button></span>';
+  }).join('');
+  return '<div class="rostersection">' +
+    '<div class="panehead"><h3 class="sectiontitle">'+icon('users')+'Integrantes</h3>' +
+    '<button class="btn btn-primary" data-action="new-musician">'+icon('plus')+'Integrante</button></div>' +
+    '<div class="rosterlist">'+musRows+'</div>' +
+    '<div class="panehead" style="margin-top:1.4rem;"><h3 class="sectiontitle">'+icon('guitar')+'Instrumentos</h3></div>' +
+    (insts.length ? '<div class="instlist">'+instChips+'</div>' :
+      '<p class="hint" style="margin:0 0 .6rem;">Cadastre os instrumentos (ou funções) da banda — por exemplo Guitarra base, Guitarra solo, Voz.</p>' +
+      '<button class="btn" data-action="default-instruments" data-id="'+band.id+'" style="margin-bottom:.6rem;">'+icon('plus')+'Adicionar os mais comuns</button>') +
+    '<div class="addinst"><input type="text" id="new-instrument-input" maxlength="80" placeholder="Novo instrumento (ex.: Guitarra solo)" aria-label="Nome do novo instrumento" enterkeyhint="done">' +
+    '<button class="btn" data-action="add-instrument">'+icon('plus')+'Adicionar</button></div>' +
+    '<div class="hint">Toque no nome para renomear. Os integrantes marcados em cada instrumento aparecem primeiro na escalação do show.</div>' +
     '</div>';
+}
+function musicianFormBody(m, bandId){
+  m = m || {};
+  var insts = bandInstruments(bandId);
+  var checks = insts.map(function(i){
+    var on = (m.instrument_ids||[]).indexOf(i.id)>-1;
+    return '<label class="checkrow"><input type="checkbox" name="mus-inst" id="f-mus-inst-'+i.id+'" value="'+i.id+'"'+(on?' checked':'')+'><span>'+escapeHtml(i.name)+'</span></label>';
+  }).join('');
+  return '<div class="field"><label class="u-label" for="f-mus-name">Nome *</label>' +
+    '<input type="text" id="f-mus-name" required maxlength="120" placeholder="Ex.: Marcio" value="'+escapeHtml(m.name||'')+'" autocomplete="off"></div>' +
+    '<div class="field"><label class="u-label">O que toca</label>' +
+    (insts.length ? '<div class="checklist instchecks">'+checks+'</div>' : '<p class="hint" style="margin:0;">A banda ainda não tem instrumentos cadastrados — crie um abaixo.</p>') +
+    '</div>' +
+    '<div class="field"><label class="u-label" for="f-mus-newinst">Outro instrumento (opcional)</label>' +
+    '<input type="text" id="f-mus-newinst" maxlength="80" placeholder="Ex.: Gaita" autocomplete="off">' +
+    '<div class="hint">É criado na banda e já marcado para este integrante.</div></div>';
+}
+function instrumentFormBody(inst){
+  return '<div class="field"><label class="u-label" for="f-inst-name">Nome do instrumento *</label>' +
+    '<input type="text" id="f-inst-name" required maxlength="80" value="'+escapeHtml((inst&&inst.name)||'')+'" autocomplete="off"></div>';
 }
 
 /* ---------- Show editor ---------- */
@@ -455,7 +563,8 @@ function renderShowEditor(band, show){
     '<button class="btn btn-primary" data-action="export-pdf" data-id="'+show.id+'">'+icon('pdf')+'Gerar PDF</button></div>' +
     '</div>' +
     '<div class="showmeta"><span>'+icon('calendar')+' <strong>'+fmtDateLong(show.show_date)+'</strong></span>' +
-    '<span>'+escapeHtml(show.venue||'Local a definir')+'</span></div>';
+    '<span>'+escapeHtml(show.venue||'Local a definir')+'</span></div>' +
+    renderLineupPane(band, show);
 
   var availRows = avail.map(function(sg){
     return '<div class="catrow"><div class="ct">'+escapeHtml(sg.name)+' <span style="color:var(--ink-faint);">— '+escapeHtml(sg.artist||'')+'</span></div>' +
@@ -497,6 +606,106 @@ function renderShowEditor(band, show){
     '<span class="spacer"></span></div>';
 }
 
+/* ---------- Escalação do show (quem toca o quê) ---------- */
+function lineupRows(showId){ return (cache.lineup[showId]||[]).slice().sort(function(a,b){ return a.position-b.position; }); }
+function musicianPlays(m, instId){ return !!m && (m.instrument_ids||[]).indexOf(instId)>-1; }
+function musicianOptions(bandId, instId, selectedId){
+  var mus = bandMusicians(bandId);
+  var plays = mus.filter(function(m){ return musicianPlays(m, instId); });
+  var others = mus.filter(function(m){ return !musicianPlays(m, instId); });
+  var opt = function(m){ return '<option value="'+m.id+'"'+(m.id===selectedId?' selected':'')+'>'+escapeHtml(m.name)+'</option>'; };
+  var inst = getInstrument(instId);
+  return '<option value="">— a definir —</option>' +
+    (plays.length ? '<optgroup label="Tocam '+escapeHtml(inst?inst.name:'este instrumento')+'">'+plays.map(opt).join('')+'</optgroup>' : '') +
+    (others.length ? '<optgroup label="'+(plays.length?'Outros integrantes':'Integrantes')+'">'+others.map(opt).join('')+'</optgroup>' : '');
+}
+function renderLineupPane(band, show){
+  var insts = bandInstruments(band.id), mus = bandMusicians(band.id);
+  var rows = lineupRows(show.id);
+  var head = '<div class="panehead"><h3>'+icon('users')+' Escalação do show</h3>' +
+    (insts.length ? '<div class="lineupbtns">' +
+      (mus.length && !rows.length ? '<button class="btn" data-action="lineup-fill">'+icon('band')+'Usar a formação da banda</button>' : '') +
+      '<button class="btn" data-action="lineup-add">'+icon('plus')+'Função</button></div>' : '') +
+    '</div>';
+  if(!insts.length || !mus.length){
+    return '<div class="pane lineuppane">' + head +
+      '<p class="hint" style="margin:0 0 .6rem;">Para marcar quem faz o quê neste show (ex.: Marcio — guitarra base, Bruno — guitarra solo), cadastre '+
+      (!insts.length && !mus.length ? 'os integrantes e os instrumentos' : (!insts.length ? 'os instrumentos' : 'os integrantes'))+' da banda.</p>' +
+      '<button class="btn" data-action="tab" data-tab="band" data-close-show="1">'+icon('users')+'Ir para Integrantes</button></div>';
+  }
+  var body = rows.map(function(r){
+    var m = r.musician_id ? getMusician(r.musician_id) : null;
+    var inst = getInstrument(r.instrument_id);
+    var off = m && !musicianPlays(m, r.instrument_id);
+    return '<div class="lineuprow'+(r.musician_id?'':' tbd')+'">' +
+      '<select data-action="lineup-inst" data-rowid="'+r.id+'" aria-label="Instrumento">' +
+      insts.map(function(i){ return '<option value="'+i.id+'"'+(i.id===r.instrument_id?' selected':'')+'>'+escapeHtml(i.name)+'</option>'; }).join('') +
+      '</select>' +
+      '<select data-action="lineup-mus" data-rowid="'+r.id+'" aria-label="Quem toca '+escapeHtml(inst?inst.name:'')+'">'+musicianOptions(band.id, r.instrument_id, r.musician_id)+'</select>' +
+      '<button class="iconbtn btn-danger" data-action="lineup-remove" data-rowid="'+r.id+'" aria-label="Remover da escalação">'+icon('close')+'</button>' +
+      (off ? '<div class="lineupwarn">'+icon('warn')+escapeHtml(m.name)+' não está marcado como '+escapeHtml(inst?inst.name:'')+' no cadastro (vale só para este show).</div>' : '') +
+      '</div>';
+  }).join('');
+  if(!rows.length) body = '<p class="hint" style="margin:0;">Ninguém escalado ainda. Use a formação da banda ou adicione as funções uma a uma.</p>';
+  return '<div class="pane lineuppane">' + head + '<div class="lineuplist">' + body + '</div></div>';
+}
+/** Formação padrão: cada integrante no 1º instrumento dele que ainda está livre neste show. */
+function defaultLineupFor(showId, bandId){
+  var current = lineupRows(showId);
+  var usedMus = current.map(function(r){ return r.musician_id; });
+  var usedInst = current.map(function(r){ return r.instrument_id; });
+  var pos = current.length ? Math.max.apply(null, current.map(function(r){ return r.position; })) + 1 : 0;
+  var insts = bandInstruments(bandId), out = [];
+  bandMusicians(bandId).forEach(function(m){
+    if(usedMus.indexOf(m.id)>-1) return;
+    var mine = insts.filter(function(i){ return musicianPlays(m, i.id); });
+    if(!mine.length) return;
+    var pick = mine.find(function(i){ return usedInst.indexOf(i.id)<0; }) || mine[0];
+    usedInst.push(pick.id);
+    out.push({ show_id: showId, instrument_id: pick.id, musician_id: m.id, position: pos++ });
+  });
+  return out;
+}
+async function fillLineup(showId, quiet){
+  var rows = defaultLineupFor(showId, ui.bandId);
+  if(!rows.length){ if(!quiet) toast('Marque os instrumentos de cada integrante na aba Banda.', true); return; }
+  var { error } = await sb.from('show_lineup').insert(rows);
+  if(error){ toast('Não consegui montar a escalação: '+errMsg(error), true); return; }
+  await loadShowLineup(showId);
+  render();
+  if(!quiet) toast('Escalação montada. Ajuste o que mudar neste show.');
+}
+async function addLineupRow(showId){
+  var insts = bandInstruments(ui.bandId);
+  if(!insts.length) return;
+  var current = lineupRows(showId);
+  var usedInst = current.map(function(r){ return r.instrument_id; });
+  var usedMus = current.map(function(r){ return r.musician_id; });
+  var inst = insts.find(function(i){ return usedInst.indexOf(i.id)<0; }) || insts[0];
+  var who = bandMusicians(ui.bandId).find(function(m){ return musicianPlays(m, inst.id) && usedMus.indexOf(m.id)<0; });
+  var pos = current.length ? Math.max.apply(null, current.map(function(r){ return r.position; })) + 1 : 0;
+  var { error } = await sb.from('show_lineup').insert({ show_id: showId, instrument_id: inst.id, musician_id: who ? who.id : null, position: pos });
+  if(error){ toast('Não consegui adicionar: '+errMsg(error), true); return; }
+  await loadShowLineup(showId);
+  render();
+}
+async function updateLineupRow(sel){
+  var rowId = sel.getAttribute('data-rowid');
+  var row = (cache.lineup[ui.showId]||[]).find(function(r){ return r.id===rowId; });
+  if(!row) return;
+  var patch = sel.getAttribute('data-action')==='lineup-inst' ? { instrument_id: sel.value } : { musician_id: sel.value || null };
+  var { error } = await sb.from('show_lineup').update(patch).eq('id', rowId);
+  if(error){ toast('Não consegui salvar: '+errMsg(error), true); render(); return; }
+  Object.assign(row, patch);
+  render();
+}
+async function removeLineupRow(rowId){
+  var { error } = await sb.from('show_lineup').delete().eq('id', rowId);
+  if(error){ toast('Não consegui remover: '+errMsg(error), true); return; }
+  await loadShowLineup(ui.showId);
+  render();
+}
+
 /* ============================================================
    MODALS
    ============================================================ */
@@ -521,6 +730,8 @@ function renderModal(){
     return cs ? modalWrap('Copiar para outra banda', copySongBody(cs), hasOthers ? 'save-copy-song' : 'close-modal', m.songId, hasOthers ? 'Copiar' : 'OK') : '';
   }
   if(m.type==='public-lib') return publicLibWrap(m);
+  if(m.type==='musician') return modalWrap(m.musicianId ? 'Editar integrante' : 'Novo integrante', musicianFormBody(m.musicianId ? getMusician(m.musicianId) : null, ui.bandId), 'save-musician', m.musicianId);
+  if(m.type==='instrument'){ var ins = getInstrument(m.instrumentId); return ins ? modalWrap('Renomear instrumento', instrumentFormBody(ins), 'save-instrument', ins.id) : ''; }
   return '';
 }
 function getSong(id){ return cache.songs.find(function(s){ return s.id===id; }); }
@@ -642,8 +853,42 @@ async function loadBandData(bandId){
   cache.songs = cache.songs.filter(function(s){return s.band_id!==bandId;}).concat(songs||[]);
   cache.shows = cache.shows.filter(function(s){return s.band_id!==bandId;}).concat(shows||[]);
   var sheetPaths = (songs||[]).filter(function(s){return s.sheet_path;}).map(function(s){return s.sheet_path;});
-  await prefetchSignedUrls(sheetPaths);
-  for(var i=0;i<(shows||[]).length;i++){ await loadShowSongs(shows[i].id); }
+  await Promise.all([
+    prefetchSignedUrls(sheetPaths),
+    loadRoster(bandId),
+    loadLineups(bandId)
+  ].concat((shows||[]).map(function(sh){ return loadShowSongs(sh.id); })));
+}
+
+/** Integrantes e instrumentos da banda (com os instrumentos de cada integrante). */
+async function loadRoster(bandId){
+  var [{data: inst, error: e1}, {data: mus, error: e2}, {data: links, error: e3}] = await Promise.all([
+    sb.from('instruments').select('*').eq('band_id', bandId).order('name'),
+    sb.from('musicians').select('*').eq('band_id', bandId).order('name'),
+    sb.from('musician_instruments').select('musician_id,instrument_id')
+  ]);
+  if(e1 || e2 || e3){ toast('Erro ao carregar integrantes: '+errMsg(e1||e2||e3), true); return; }
+  var instIds = (inst||[]).map(function(i){ return i.id; });
+  mus = (mus||[]).map(function(m){
+    return Object.assign({}, m, { instrument_ids: (links||[]).filter(function(l){ return l.musician_id===m.id && instIds.indexOf(l.instrument_id)>-1; })
+      .map(function(l){ return l.instrument_id; }) });
+  });
+  cache.instruments = cache.instruments.filter(function(i){ return i.band_id!==bandId; }).concat(inst||[]);
+  cache.musicians = cache.musicians.filter(function(m){ return m.band_id!==bandId; }).concat(mus);
+}
+
+/** Escalação (quem toca o quê) de todos os shows da banda. */
+async function loadLineups(bandId){
+  var { data, error } = await sb.from('show_lineup').select('*').order('position');
+  if(error){ toast('Erro ao carregar a escalação: '+errMsg(error), true); return; }
+  var showIds = cache.shows.filter(function(s){ return s.band_id===bandId; }).map(function(s){ return s.id; });
+  showIds.forEach(function(id){ cache.lineup[id] = []; });
+  (data||[]).forEach(function(r){ if(showIds.indexOf(r.show_id)>-1) cache.lineup[r.show_id].push(r); });
+}
+async function loadShowLineup(showId){
+  var { data, error } = await sb.from('show_lineup').select('*').eq('show_id', showId).order('position');
+  if(error){ toast('Erro ao carregar a escalação: '+errMsg(error), true); return; }
+  cache.lineup[showId] = data || [];
 }
 
 async function loadShowSongs(showId){
@@ -698,6 +943,7 @@ function translateAuthError(error){
   return msg;
 }
 async function doLogout(){
+  clearDraft();
   await sb.auth.signOut();
 }
 
@@ -796,6 +1042,84 @@ async function deleteBand(bandId){
 }
 
 /* ============================================================
+   INTEGRANTES E INSTRUMENTOS
+   ============================================================ */
+async function createInstrument(bandId, name){
+  name = (name||'').replace(/\s+/g,' ').trim();
+  if(!name) return { error: { message: 'Digite o nome do instrumento.' } };
+  var same = bandInstruments(bandId).find(function(i){ return i.name.toLowerCase()===name.toLowerCase(); });
+  if(same) return { data: same, existed: true };
+  var { data, error } = await sb.from('instruments').insert({ band_id: bandId, name: name }).select().single();
+  if(error) return { error: error };
+  cache.instruments.push(data);
+  cache.instruments.sort(function(a,b){ return a.name.localeCompare(b.name, 'pt-BR'); });
+  return { data: data };
+}
+async function addInstrumentFromInput(){
+  var inp = document.getElementById('new-instrument-input');
+  if(!inp) return;
+  var r = await createInstrument(ui.bandId, inp.value);
+  if(r.error){ toast(errMsg(r.error), true); return; }
+  if(r.existed){ toast('"'+r.data.name+'" já está cadastrado.'); return; }
+  render();
+  var again = document.getElementById('new-instrument-input');
+  if(again){ again.value = ''; again.focus(); }
+  toast('Instrumento adicionado.');
+}
+async function addDefaultInstruments(bandId){
+  var { data, error } = await sb.rpc('add_default_instruments', { p_band_id: bandId });
+  if(error){ toast('Não consegui adicionar: '+errMsg(error), true); return; }
+  await loadRoster(bandId);
+  render();
+  toast(data ? data+' instrumentos adicionados. Ajuste à vontade.' : 'Os instrumentos comuns já estavam cadastrados.');
+}
+async function saveInstrument(id){
+  var name = ((document.getElementById('f-inst-name')||{}).value||'').replace(/\s+/g,' ').trim();
+  if(!name) return;
+  ui.busy = true; render();
+  var { error } = await sb.from('instruments').update({ name: name }).eq('id', id);
+  ui.busy = false;
+  if(error){ toast('Não consegui salvar: '+errMsg(error), true); render(); return; }
+  ui.modal = null;
+  await loadRoster(ui.bandId);
+  render();
+  toast('Instrumento renomeado.');
+}
+async function deleteInstrument(id){
+  var { error } = await sb.from('instruments').delete().eq('id', id);
+  if(error){ toast('Não consegui excluir: '+errMsg(error), true); return; }
+  await Promise.all([loadRoster(ui.bandId), loadLineups(ui.bandId)]);
+  render();
+  toast('Instrumento excluído.');
+}
+async function saveMusician(id){
+  var name = ((document.getElementById('f-mus-name')||{}).value||'').replace(/\s+/g,' ').trim();
+  if(!name) return;
+  var ids = [].map.call(document.querySelectorAll('input[name="mus-inst"]:checked'), function(i){ return i.value; });
+  var extra = ((document.getElementById('f-mus-newinst')||{}).value||'').trim();
+  ui.busy = true; render();
+  if(extra){
+    var r = await createInstrument(ui.bandId, extra);
+    if(r.error){ ui.busy = false; toast('Não consegui criar o instrumento: '+errMsg(r.error), true); render(); return; }
+    if(ids.indexOf(r.data.id)<0) ids.push(r.data.id);
+  }
+  var { error } = await sb.rpc('save_musician', { p_band_id: ui.bandId, p_id: id || '', p_name: name, p_instrument_ids: ids });
+  ui.busy = false;
+  if(error){ toast('Não consegui salvar: '+errMsg(error), true); render(); return; }
+  ui.modal = null; clearDraft();
+  await loadRoster(ui.bandId);
+  render();
+  toast(id ? 'Integrante atualizado.' : 'Integrante cadastrado.');
+}
+async function deleteMusician(id){
+  var { error } = await sb.from('musicians').delete().eq('id', id);
+  if(error){ toast('Não consegui excluir: '+errMsg(error), true); return; }
+  await Promise.all([loadRoster(ui.bandId), loadLineups(ui.bandId)]);
+  render();
+  toast('Integrante excluído.');
+}
+
+/* ============================================================
    SONG ACTIONS
    ============================================================ */
 function readSongForm(){
@@ -871,7 +1195,7 @@ async function saveNewSong(){
   var { error } = await sb.from('songs').insert(data);
   ui.busy = false;
   if(error){ toast('Não consegui salvar a música: '+errMsg(error), true); render(); return; }
-  ui.modal = null; pendingSheetFile = null;
+  ui.modal = null; pendingSheetFile = null; clearDraft();
   await loadBandData(ui.bandId);
   render();
   toast('Música adicionada.');
@@ -892,7 +1216,7 @@ async function saveSongEdit(id){
   var { error } = await sb.from('songs').update(data).eq('id', id);
   ui.busy = false;
   if(error){ toast('Não consegui salvar: '+errMsg(error), true); render(); return; }
-  ui.modal = null; pendingSheetFile = null;
+  ui.modal = null; pendingSheetFile = null; clearDraft();
   await loadBandData(ui.bandId);
   render();
   toast('Música atualizada.');
@@ -927,18 +1251,24 @@ async function saveNewShow(){
   var { data: row, error } = await sb.from('shows').insert(data).select().single();
   ui.busy = false;
   if(error){ toast('Não consegui criar o show: '+errMsg(error), true); render(); return; }
-  ui.modal = null;
+  ui.modal = null; clearDraft();
   await loadBandData(ui.bandId);
   ui.showId = row.id; ui.search='';
   render();
+  if(defaultLineupFor(row.id, ui.bandId).length){
+    await fillLineup(row.id, true);
+    toast('Show criado com a formação da banda na escalação.');
+  }
 }
 
 async function saveShowEdit(id){
   var data = readShowForm();
   if(!data.name) return;
+  ui.busy = true; render();
   var { error } = await sb.from('shows').update(data).eq('id', id);
-  if(error){ toast('Não consegui salvar: '+errMsg(error), true); return; }
-  ui.modal = null;
+  ui.busy = false;
+  if(error){ toast('Não consegui salvar: '+errMsg(error), true); render(); return; }
+  ui.modal = null; clearDraft();
   await loadBandData(ui.bandId);
   render();
   toast('Show atualizado.');
@@ -1067,6 +1397,19 @@ function exportSetlistPdf(showId){
   doc.setFontSize(10); doc.setTextColor(90);
   doc.text(fmtDateLong(show.show_date), marginX, y);
   doc.setTextColor(0);
+  var lineupTxt = lineupRows(showId).map(function(r){
+    var i = getInstrument(r.instrument_id), m = r.musician_id ? getMusician(r.musician_id) : null;
+    return i ? i.name + ': ' + (m ? m.name : 'a definir') : null;
+  }).filter(Boolean).join('   ·   ');
+  if(lineupTxt){
+    y += 16;
+    doc.setFont('helvetica','bold'); doc.setFontSize(10);
+    doc.text('ESCALAÇÃO', marginX, y);
+    doc.setFont('helvetica','normal');
+    var lw = doc.splitTextToSize(lineupTxt, pageW - marginX*2 - 70);
+    doc.text(lw, marginX + 70, y, { lineHeightFactor: 1.35 });
+    y += (lw.length-1) * 13.5;
+  }
   y += 18;
   doc.setDrawColor(180); doc.line(marginX, y, pageW-marginX, y);
   y += 22;
@@ -1493,7 +1836,7 @@ document.addEventListener('click', function(e){
       render(); loadBandData(ui.bandId).then(render); break;
     case 'new-band': pendingLogoFile=null; ui.modal={type:'new-band'}; render(); break;
     case 'open-join-band': ui.modal={type:'join-band'}; render(); break;
-    case 'tab': ui.tab=t.getAttribute('data-tab'); ui.search=''; stashNav(); render(); break;
+    case 'tab': ui.tab=t.getAttribute('data-tab'); ui.search=''; if(t.getAttribute('data-close-show')) ui.showId=null; stashNav(); render(); break;
     case 'new-song': pendingSheetFile=null; ui.modal={type:'song', songId:null}; render(); break;
     case 'edit-song': pendingSheetFile=null; ui.modal={type:'song', songId:t.getAttribute('data-id')}; render(); break;
     case 'delete-song': ui.modal={type:'confirm', title:'Excluir música', message:'Essa música será removida do catálogo e de qualquer setlist que a use.', onConfirm:function(){ deleteSong(t.getAttribute('data-id')); }}; render(); break;
@@ -1509,8 +1852,24 @@ document.addEventListener('click', function(e){
     case 'set-remove': ui.modal={type:'confirm', title:'Remover do setlist', message:'Remover essa música da ordem do show?', onConfirm:function(){ removeFromSetlist(t.getAttribute('data-rowid'), ui.showId); }}; render(); break;
     case 'set-move-up': moveSetlistItem(ui.showId, parseInt(t.getAttribute('data-idx'),10), -1); break;
     case 'set-move-down': moveSetlistItem(ui.showId, parseInt(t.getAttribute('data-idx'),10), 1); break;
-    case 'close-modal': ui.modal=null; pendingLogoFile=null; pendingSheetFile=null; ui.lastInviteCode=null; render(); break;
-    case 'modal-backdrop': if(e.target===t){ ui.modal=null; render(); } break;
+    case 'close-modal': ui.modal=null; pendingLogoFile=null; pendingSheetFile=null; ui.lastInviteCode=null; clearDraft(); render(); break;
+    case 'modal-backdrop':
+      // Toque fora só fecha janelas sem formulário, e só se o toque começou fora também
+      // (antes: arrastar/selecionar texto ou o teclado do celular sumindo fechava o cadastro e perdia tudo).
+      if(e.target===t && pointerDownOnBackdrop && !t.querySelector('#modal-form')){ ui.modal=null; render(); }
+      break;
+    case 'new-musician': ui.modal={type:'musician', musicianId:null}; render(); break;
+    case 'edit-musician': ui.modal={type:'musician', musicianId:t.getAttribute('data-id')}; render(); break;
+    case 'delete-musician': (function(id){ var mu=getMusician(id);
+      ui.modal={type:'confirm', title:'Excluir integrante', message:(mu?mu.name:'O integrante')+' sai da banda. Nos shows em que estava escalado, a função fica "a definir".', onConfirm:function(){ deleteMusician(id); }}; render(); })(t.getAttribute('data-id')); break;
+    case 'edit-instrument': ui.modal={type:'instrument', instrumentId:t.getAttribute('data-id')}; render(); break;
+    case 'delete-instrument': (function(id){ var ins=getInstrument(id);
+      ui.modal={type:'confirm', title:'Excluir instrumento', message:'"'+(ins?ins.name:'')+'" sai do cadastro dos integrantes e da escalação dos shows.', onConfirm:function(){ deleteInstrument(id); }}; render(); })(t.getAttribute('data-id')); break;
+    case 'add-instrument': addInstrumentFromInput(); break;
+    case 'default-instruments': addDefaultInstruments(t.getAttribute('data-id')); break;
+    case 'lineup-fill': fillLineup(ui.showId); break;
+    case 'lineup-add': addLineupRow(ui.showId); break;
+    case 'lineup-remove': removeLineupRow(t.getAttribute('data-rowid')); break;
     case 'confirm-yes': var m = ui.modal; ui.modal=null; render(); if(m && m.onConfirm) m.onConfirm(); break;
     case 'save-band-name': saveBandName(); break;
     case 'gen-invite': genInvite(t.getAttribute('data-id')); break;
@@ -1521,6 +1880,17 @@ document.addEventListener('click', function(e){
     default: break;
   }
 });
+
+var pointerDownOnBackdrop = false;
+document.addEventListener('pointerdown', function(e){
+  pointerDownOnBackdrop = !!(e.target && e.target.classList && e.target.classList.contains('modal-backdrop'));
+}, true);
+
+/* Rascunho: guarda o formulário enquanto digita e quando o app vai para segundo plano */
+document.addEventListener('input', function(e){ if(e.target.closest && e.target.closest('#modal-form')) saveDraftSoon(); });
+document.addEventListener('change', function(e){ if(e.target.closest && e.target.closest('#modal-form')) saveDraftSoon(); });
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState === 'hidden') saveDraft(); });
+window.addEventListener('pagehide', saveDraft);
 
 /* Link do Cifra Club no formulário: mostra/atualiza o botão "Abrir" enquanto digita */
 document.addEventListener('input', function(e){
@@ -1536,7 +1906,19 @@ document.addEventListener('input', function(e){
 });
 
 document.addEventListener('keydown', function(e){
-  if(e.key==='Enter' && e.target.matches && e.target.matches('[data-action="set-note"]')){ e.preventDefault(); e.target.blur(); }
+  if(e.key!=='Enter' || !e.target.matches) return;
+  if(e.target.matches('[data-action="set-note"]')){ e.preventDefault(); e.target.blur(); return; }
+  if(e.target.id === 'new-instrument-input'){ e.preventDefault(); addInstrumentFromInput(); return; }
+  // Nos cadastros longos (música, show, integrante), Enter/"Ir" do teclado do celular passa para o
+  // próximo campo em vez de salvar e fechar no meio do preenchimento.
+  if(ui.modal && DRAFT_TYPES[ui.modal.type] && e.target.matches('#modal-form input:not([type=checkbox]):not([type=file])')){
+    e.preventDefault();
+    var fields = [].filter.call(document.querySelectorAll('#modal-form input:not([type=checkbox]):not([type=file]):not([type=hidden]), #modal-form textarea, #modal-form select'),
+      function(f){ return !f.disabled && f.offsetParent !== null; });
+    var i = fields.indexOf(e.target);
+    if(i > -1 && i < fields.length-1) fields[i+1].focus();
+    else e.target.blur();
+  }
 });
 
 document.addEventListener('submit', function(e){
@@ -1565,6 +1947,8 @@ document.addEventListener('submit', function(e){
   else if(action==='save-reset-pw') adminResetPassword(btn.getAttribute('data-id'));
   else if(action==='save-new-user') adminCreateUser();
   else if(action==='save-copy-song') copySongToBands(btn.getAttribute('data-id'));
+  else if(action==='save-musician') saveMusician(btn.getAttribute('data-id'));
+  else if(action==='save-instrument') saveInstrument(btn.getAttribute('data-id'));
   else if(action==='close-modal'){ ui.modal=null; render(); }
 });
 
@@ -1585,6 +1969,7 @@ document.addEventListener('input', function(e){
 
 document.addEventListener('change', function(e){
   if(e.target.matches && e.target.matches('[data-action="set-note"]')){ saveSetlistNote(e.target); return; }
+  if(e.target.matches && e.target.matches('[data-action="lineup-inst"], [data-action="lineup-mus"]')){ updateLineupRow(e.target); return; }
   if(e.target.id==='f-band-logo'){
     var f = e.target.files && e.target.files[0];
     if(!f) return;
@@ -1628,7 +2013,7 @@ async function boot(){
     session = newSession;
     if(!session){
       profile = null; isAdmin = false; ui.modal = null; ui.authError = '';
-      cache = { bands:[], members:[], songs:[], shows:[], showSongs:{}, signedUrls:{}, adminUsers:[] };
+      cache = emptyCache();
       ui.screen = 'auth';
       render();
       return;
@@ -1644,6 +2029,7 @@ async function boot(){
           ui.bandId = null; ui.screen = 'band';
         }
         render();
+        if(ui.bandId && ui.screen === 'band') restoreDraft();
         if(ui.confirmNotice){ toast(ui.confirmNotice); ui.confirmNotice = ''; }
         if(ui.authError && session){ toast(ui.authError, true); ui.authError = ''; }
       })();

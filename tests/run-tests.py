@@ -482,6 +482,144 @@ def run_chords(browser, base, label, vp, touch):
     report_errors(label + ' cifras', errors)
     ctx.close()
 
+def run_roster(browser, base, label, vp, touch):
+    """Integrantes, instrumentos, escalação do show e o formulário que não fecha sozinho (2.4)."""
+    ctx, page = new_page(browser, vp, touch, {'keepData': True})
+    errors = []
+    setup_routes(page, errors)
+    page.goto(base + '/')
+    page.wait_for_selector('.hero h1', timeout=8000)
+    new_band(page, 'Banda da Escalação')
+
+    # --- instrumentos e integrantes (aba Banda)
+    page.click('[data-tab="band"]')
+    page.wait_for_selector('.rostersection')
+    check(f'[{label}] aba Banda mostra Integrantes e Instrumentos', page.locator('.rostersection .sectiontitle').count() == 2)
+    page.click('[data-action="default-instruments"]')
+    page.wait_for_selector('.instchip')
+    check(f'[{label}] instrumentos comuns adicionados', page.locator('.instchip').count() == 9, page.locator('.instchip').count())
+    page.fill('#new-instrument-input', 'Gaita')
+    page.press('#new-instrument-input', 'Enter')
+    page.wait_for_function("document.querySelectorAll('.instchip').length === 10")
+    page.fill('#new-instrument-input', 'gaita')
+    page.click('[data-action="add-instrument"]')
+    page.wait_for_timeout(300)
+    check(f'[{label}] instrumento repetido não duplica', page.locator('.instchip').count() == 10)
+
+    def add_musician(name, insts, extra=''):
+        page.click('[data-action="new-musician"]')
+        page.fill('#f-mus-name', name)
+        for i in insts:
+            page.locator('.instchecks .checkrow', has_text=i).first.locator('input').check()
+        if extra:
+            page.fill('#f-mus-newinst', extra)
+        page.click('.modal-foot button[type="submit"]')
+        page.wait_for_selector('.modal-backdrop', state='detached')
+    add_musician('Marcio', ['Guitarra base', 'Violão'])
+    add_musician('Bruno', ['Guitarra solo'], extra='Sanfona')
+    page.wait_for_function("document.querySelectorAll('.rosterrow').length === 2")
+    marcio = page.locator('.rosterrow', has_text='Marcio').inner_text()
+    check(f'[{label}] Marcio com guitarra base e violão', 'Guitarra base' in marcio and 'Violão' in marcio, marcio)
+    bruno = page.locator('.rosterrow', has_text='Bruno').inner_text()
+    check(f'[{label}] Bruno com guitarra solo e o instrumento novo', 'Guitarra solo' in bruno and 'Sanfona' in bruno, bruno)
+    check(f'[{label}] instrumento criado no cadastro do integrante entra na lista', page.locator('.instchip', has_text='Sanfona').count() == 1)
+    check(f'[{label}] aba Banda sem rolagem lateral', overflow(page) <= 0, f'{overflow(page)}px')
+    page.screenshot(path=str(OUT / f'{label}-9-integrantes.png'), full_page=True)
+
+    # editar: tirar o violão do Marcio
+    page.locator('.rosterrow', has_text='Marcio').locator('[data-action="edit-musician"]').click()
+    page.locator('.instchecks .checkrow', has_text='Violão').locator('input').uncheck()
+    page.click('.modal-foot button[type="submit"]')
+    page.wait_for_selector('.modal-backdrop', state='detached')
+    page.wait_for_timeout(200)
+    check(f'[{label}] editar integrante troca os instrumentos', 'Violão' not in page.locator('.rosterrow', has_text='Marcio').inner_text())
+
+    # --- o formulário não fecha sozinho
+    page.click('[data-action="new-musician"]')
+    page.fill('#f-mus-name', 'Teste de toque')
+    box = page.locator('#f-mus-name').bounding_box()
+    page.mouse.move(box['x'] + 5, box['y'] + box['height'] / 2)
+    page.mouse.down()
+    page.mouse.move(3, 3, steps=5)   # arrasta (selecionando texto) e solta fora da janela
+    page.mouse.up()
+    page.wait_for_timeout(200)
+    check(f'[{label}] arrastar para fora do formulário não fecha', page.locator('#modal-form').count() == 1)
+    page.mouse.click(3, 3)            # toque direto no fundo escuro
+    page.wait_for_timeout(200)
+    check(f'[{label}] tocar fora do formulário não fecha nem apaga', page.locator('#modal-form').count() == 1 and page.input_value('#f-mus-name') == 'Teste de toque')
+    page.click('.modal-foot [data-action="close-modal"]')
+    page.wait_for_selector('.modal-backdrop', state='detached')
+
+    page.click('[data-tab="songs"]')
+    page.click('[data-action="new-song"]')
+    page.fill('#f-song-name', 'Música em andamento')
+    page.press('#f-song-name', 'Enter')
+    page.wait_for_timeout(250)
+    check(f'[{label}] Enter no nome não salva nem fecha a música', page.locator('#modal-form').count() == 1 and page.locator('.songrow').count() == 0)
+    check(f'[{label}] Enter passa para o próximo campo', page.evaluate("document.activeElement && document.activeElement.id") == 'f-song-artist')
+    page.fill('#f-song-artist', 'Artista X')
+    page.fill('#f-song-cifra-url', 'cifraclub.com.br/artista-x/musica/')
+    page.fill('#f-song-min', '3')
+    page.wait_for_timeout(400)
+    # celular recarrega a página (ex.: voltou do app do Cifra Club) → o cadastro reabre preenchido
+    page.reload()
+    page.wait_for_selector('#modal-form', timeout=8000)
+    check(f'[{label}] após recarregar, o cadastro da música reabre', page.locator('.modal-head h2').inner_text().strip().lower() == 'nova música')
+    check(f'[{label}] o que foi digitado volta', page.input_value('#f-song-name') == 'Música em andamento' and page.input_value('#f-song-artist') == 'Artista X'
+          and page.input_value('#f-song-min') == '3' and 'cifraclub' in page.input_value('#f-song-cifra-url'))
+    check(f'[{label}] botão Abrir do Cifra Club volta junto', page.locator('#f-song-cifra-open').is_visible())
+    page.click('.modal-foot button[type="submit"]')
+    page.wait_for_selector('.modal-backdrop', state='detached')
+    check(f'[{label}] música do rascunho salva', page.locator('.songrow', has_text='Música em andamento').count() == 1)
+    page.reload()
+    page.wait_for_selector('.songrow', timeout=8000)
+    page.wait_for_timeout(300)
+    check(f'[{label}] depois de salvar o rascunho não volta', page.locator('#modal-form').count() == 0)
+
+    # --- show já nasce com a formação; escalação editável
+    page.click('[data-tab="shows"]')
+    page.click('[data-action="new-show"]')
+    page.fill('#f-show-name', 'Show da Escalação')
+    page.click('.modal-foot button[type="submit"]')
+    page.wait_for_selector('.lineuprow', timeout=8000)
+    rows = page.locator('.lineuprow')
+    check(f'[{label}] show novo vem com a formação da banda', rows.count() == 2, rows.count())
+    pairs = page.evaluate("""() => [...document.querySelectorAll('.lineuprow')].map(r => [...r.querySelectorAll('select')]
+        .map(s => s.options[s.selectedIndex].text).join(' = '))""")
+    check(f'[{label}] Marcio na guitarra base e Bruno na guitarra solo', sorted(pairs) == ['Guitarra base = Marcio', 'Guitarra solo = Bruno'], pairs)
+    opts = page.evaluate("""() => { const r=[...document.querySelectorAll('.lineuprow')].find(x=>x.querySelector('select').selectedOptions[0].text==='Guitarra solo');
+        return [...r.querySelectorAll('select')[1].querySelectorAll('optgroup')].map(g => g.label + ': ' + [...g.children].map(o=>o.text).join(',')); }""")
+    check(f'[{label}] quem toca o instrumento aparece primeiro', opts and opts[0] == 'Tocam Guitarra solo: Bruno', opts)
+    page.click('[data-action="lineup-add"]')
+    page.wait_for_function("document.querySelectorAll('.lineuprow').length === 3")
+    new_row = page.locator('.lineuprow').nth(2)
+    new_row.locator('select').first.select_option(label='Voz')
+    page.wait_for_timeout(250)
+    page.locator('.lineuprow').nth(2).locator('select').nth(1).select_option(label='Marcio')
+    page.wait_for_timeout(250)
+    check(f'[{label}] aviso quando o integrante não tem o instrumento no cadastro', page.locator('.lineupwarn').count() == 1)
+    check(f'[{label}] escalação sem rolagem lateral', overflow(page) <= 0, f'{overflow(page)}px')
+    page.screenshot(path=str(OUT / f'{label}-10-escalacao.png'), full_page=True)
+    with page.expect_download(timeout=8000) as dl:
+        page.click('[data-action="export-pdf"]')
+    pdf_path = OUT / f'{label}-escalacao.pdf'
+    dl.value.save_as(str(pdf_path))
+    raw = pdf_path.read_bytes()
+    check(f'[{label}] PDF traz a escalação', b'ESCALA' in raw and b'Guitarra base: Marcio' in raw and b'Voz: Marcio' in raw)
+
+    # excluir o Bruno: a função dele no show fica "a definir"
+    page.click('[data-action="close-show"]')
+    page.click('[data-tab="band"]')
+    page.locator('.rosterrow', has_text='Bruno').locator('[data-action="delete-musician"]').click()
+    page.click('[data-action="confirm-yes"]')
+    page.wait_for_function("document.querySelectorAll('.rosterrow').length === 1")
+    page.click('[data-tab="shows"]')
+    page.click('.showcard')
+    page.wait_for_selector('.lineuprow')
+    check(f'[{label}] integrante excluído deixa a função "a definir"', page.locator('.lineuprow.tbd').count() == 1)
+    report_errors(label + ' integrantes', errors)
+    ctx.close()
+
 def main():
     # testes do núcleo de cifras (Node), quando disponível
     try:
@@ -498,7 +636,7 @@ def main():
         with sync_playwright() as p:
             browser = p.chromium.launch(**({'executable_path': os.environ['GT_CHROME']} if os.environ.get('GT_CHROME') else {}))
             for label, vp, touch in VIEWPORTS:
-                for fn, nm in ((run_flow, 'fluxo completo'), (run_admin_flow, 'fluxo admin'), (run_force_password, 'troca de senha'), (run_pending, 'conta pendente'), (run_confirm_link, 'confirmar e-mail'), (run_reset, 'redefinir senha'), (run_chords, 'troca de tom')):
+                for fn, nm in ((run_flow, 'fluxo completo'), (run_admin_flow, 'fluxo admin'), (run_force_password, 'troca de senha'), (run_pending, 'conta pendente'), (run_confirm_link, 'confirmar e-mail'), (run_reset, 'redefinir senha'), (run_chords, 'troca de tom'), (run_roster, 'integrantes e escalação')):
                     try:
                         fn(browser, f'http://127.0.0.1:{port}', label, vp, touch)
                     except Exception as e:

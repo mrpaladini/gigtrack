@@ -14,6 +14,8 @@ function rpc_handle(string $name): void
         'create_invite_code' => 'rpc_create_invite_code',
         'list_public_songs' => 'rpc_list_public_songs',
         'copy_song_to_band' => 'rpc_copy_song_to_band',
+        'save_musician' => 'rpc_save_musician',
+        'add_default_instruments' => 'rpc_add_default_instruments',
         'admin_list_users' => 'rpc_admin_list_users',
         'admin_reset_password' => 'rpc_admin_reset_password',
         'admin_create_user' => 'rpc_admin_create_user',
@@ -148,6 +150,85 @@ function rpc_copy_song_to_band(array $p): array
             $src['chord_source_url'], $src['chord_updated_at'], $me, $src['id']]
     );
     return shape_row('songs', q_one('SELECT * FROM songs WHERE id = ?', [$id]));
+}
+
+/* ------------------------------------------------------------------ integrantes e instrumentos */
+
+/**
+ * Cria ou altera um integrante da banda junto com os instrumentos que ele toca (tudo ou nada).
+ * p_band_id, p_id (vazio = novo), p_name, p_instrument_ids (lista de ids de instrumentos da mesma banda).
+ * Devolve o integrante com instrument_ids.
+ */
+function rpc_save_musician(array $p): array
+{
+    $me = require_approved();
+    $bandId = uuid_param($p, 'p_band_id');
+    if (!is_band_member($bandId, $me)) {
+        throw new ApiError('Você não participa dessa banda.', 403, 'proibido');
+    }
+    $name = clean_short_name(str_param($p, 'p_name'), 120, 'integrante');
+    $id = trim(str_param($p, 'p_id'));
+    if ($id !== '') {
+        $id = uuid_param($p, 'p_id');
+        if (!q_val('SELECT 1 FROM musicians WHERE id = ? AND band_id = ?', [$id, $bandId])) {
+            throw new ApiError('Integrante não encontrado.', 404, 'nao_encontrado');
+        }
+    }
+    $raw = $p['p_instrument_ids'] ?? [];
+    if (!is_array($raw) || count($raw) > 50) {
+        throw new ApiError('Lista de instrumentos inválida.', 400, 'valor_invalido');
+    }
+    $instIds = [];
+    foreach ($raw as $iid) {
+        if (!is_uuid($iid)) {
+            throw new ApiError('Lista de instrumentos inválida.', 400, 'valor_invalido');
+        }
+        $instIds[strtolower($iid)] = true;
+    }
+    $instIds = array_keys($instIds);
+    if ($instIds) {
+        $in = implode(',', array_fill(0, count($instIds), '?'));
+        $found = (int)q_val("SELECT COUNT(*) FROM instruments WHERE band_id = ? AND id IN ($in)", array_merge([$bandId], $instIds));
+        if ($found !== count($instIds)) {
+            throw new ApiError('Instrumento de outra banda.', 403, 'proibido');
+        }
+    }
+    in_transaction(function () use (&$id, $bandId, $name, $instIds) {
+        if ($id === '') {
+            $id = uuid4();
+            q('INSERT INTO musicians (id, band_id, name) VALUES (?, ?, ?)', [$id, $bandId, $name]);
+        } else {
+            q('UPDATE musicians SET name = ? WHERE id = ?', [$name, $id]);
+            q('DELETE FROM musician_instruments WHERE musician_id = ?', [$id]);
+        }
+        foreach ($instIds as $iid) {
+            q('INSERT INTO musician_instruments (musician_id, instrument_id) VALUES (?, ?)', [$id, $iid]);
+        }
+    });
+    $row = shape_row('musicians', q_one('SELECT * FROM musicians WHERE id = ?', [$id]));
+    $row['instrument_ids'] = q('SELECT instrument_id FROM musician_instruments WHERE musician_id = ?', [$id])->fetchAll(PDO::FETCH_COLUMN);
+    return $row;
+}
+
+/** Instrumentos mais comuns, para a banda começar rápido. Só cria os que ainda não existem. Devolve quantos criou. */
+function rpc_add_default_instruments(array $p): int
+{
+    $me = require_approved();
+    $bandId = uuid_param($p, 'p_band_id');
+    if (!is_band_member($bandId, $me)) {
+        throw new ApiError('Você não participa dessa banda.', 403, 'proibido');
+    }
+    $names = ['Voz', 'Backing vocal', 'Guitarra base', 'Guitarra solo', 'Violão', 'Baixo', 'Bateria', 'Teclado', 'Percussão'];
+    $created = 0;
+    in_transaction(function () use ($bandId, $names, &$created) {
+        foreach ($names as $n) {
+            if (!q_val('SELECT 1 FROM instruments WHERE band_id = ? AND name = ?', [$bandId, $n])) {
+                q('INSERT INTO instruments (id, band_id, name) VALUES (?, ?, ?)', [uuid4(), $bandId, $n]);
+                $created++;
+            }
+        }
+    });
+    return $created;
 }
 
 /* ------------------------------------------------------------------ administração */

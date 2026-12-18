@@ -6,7 +6,8 @@
 (function () {
   'use strict';
 
-  var TABLES = ['profiles', 'bands', 'band_members', 'band_invites', 'songs', 'shows', 'show_songs', 'files', 'app_admins'];
+  var TABLES = ['profiles', 'bands', 'band_members', 'band_invites', 'songs', 'shows', 'show_songs', 'files', 'app_admins',
+    'instruments', 'musicians', 'musician_instruments', 'show_lineup'];
   var OPT = window.__MOCK || {};  // { admin, mustChange, pending, email } definido pelo teste
   window.__mockApprove = function () { var pr = mem.profiles.find(function (x) { return x.id === session.user.id; }); if (pr) pr.approved = true; };
   var mem = {}; TABLES.forEach(function (t) { mem[t] = []; });
@@ -18,7 +19,7 @@
     return 'id' + Math.random().toString(36).slice(2) + Date.now().toString(36);
   }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
-  function rowKey(t, r) { return t === 'band_members' ? r.band_id + '_' + r.user_id : r.id; }
+  function rowKey(t, r) { return t === 'band_members' ? r.band_id + '_' + r.user_id : (t === 'musician_instruments' ? r.musician_id + '_' + r.instrument_id : r.id); }
   function col(t) { return store.collection('data/users/' + uid + '/' + t + '/rows'); }
 
   function persist(t, r) {
@@ -67,6 +68,14 @@
       if (!mem.profiles.length) mem.profiles.push({ id: 'local', display_name: 'Você', must_change_password: !!OPT.mustChange, approved: !OPT.pending });
     }
     session.user.email = OPT.email || 'voce@teste.local';
+    // keepData: os dados sobrevivem a um recarregamento da página (teste do rascunho)
+    if (OPT.keepData) {
+      window.addEventListener('pagehide', function () { try { sessionStorage.setItem('gt-mock-mem', JSON.stringify(mem)); } catch (e) {} });
+      try {
+        var saved = JSON.parse(sessionStorage.getItem('gt-mock-mem') || 'null');
+        if (saved) { Object.keys(saved).forEach(function (k) { mem[k] = saved[k]; }); return; }
+      } catch (e) {}
+    }
     if (OPT.admin) mem.app_admins.push({ user_id: session.user.id });
     // outros usuários e uma banda alheia com uma música pública
     mem.profiles.push({ id: 'u-ana', display_name: 'Ana Baterista', must_change_password: false, approved: true });
@@ -102,13 +111,20 @@
 
   function cascadeDelete(t, r) {
     if (t === 'bands') {
-      ['band_members', 'band_invites', 'songs', 'shows'].forEach(function (ct) {
+      ['band_members', 'band_invites', 'songs', 'shows', 'instruments', 'musicians'].forEach(function (ct) {
         mem[ct].filter(function (x) { return x.band_id === r.id; }).forEach(function (x) { removeRow(ct, x); });
       });
     } else if (t === 'songs') {
       mem.show_songs.filter(function (x) { return x.song_id === r.id; }).forEach(function (x) { removeRow('show_songs', x); });
     } else if (t === 'shows') {
       mem.show_songs.filter(function (x) { return x.show_id === r.id; }).forEach(function (x) { removeRow('show_songs', x); });
+      mem.show_lineup.filter(function (x) { return x.show_id === r.id; }).forEach(function (x) { removeRow('show_lineup', x); });
+    } else if (t === 'instruments') {
+      mem.musician_instruments.filter(function (x) { return x.instrument_id === r.id; }).forEach(function (x) { removeRow('musician_instruments', x); });
+      mem.show_lineup.filter(function (x) { return x.instrument_id === r.id; }).forEach(function (x) { removeRow('show_lineup', x); });
+    } else if (t === 'musicians') {
+      mem.musician_instruments.filter(function (x) { return x.musician_id === r.id; }).forEach(function (x) { removeRow('musician_instruments', x); });
+      mem.show_lineup.filter(function (x) { return x.musician_id === r.id; }).forEach(function (x) { x.musician_id = null; persist('show_lineup', x); });
     }
   }
   function removeRow(t, r) {
@@ -272,6 +288,25 @@
         is_public: false, created_by: me, copied_from: src.id, created_at: now, updated_at: now });
       mem.songs.push(cp); persist('songs', cp);
       return { data: clone(cp), error: null };
+    }
+    if (name === 'add_default_instruments') {
+      var created = 0;
+      ['Voz', 'Backing vocal', 'Guitarra base', 'Guitarra solo', 'Violão', 'Baixo', 'Bateria', 'Teclado', 'Percussão'].forEach(function (n) {
+        if (mem.instruments.some(function (i) { return i.band_id === args.p_band_id && i.name.toLowerCase() === n.toLowerCase(); })) return;
+        var ins = { id: newId(), band_id: args.p_band_id, name: n, created_at: now };
+        mem.instruments.push(ins); persist('instruments', ins); created++;
+      });
+      return { data: created, error: null };
+    }
+    if (name === 'save_musician') {
+      var nm = String(args.p_name || '').replace(/\s+/g, ' ').trim();
+      if (!nm) return { data: null, error: { message: 'Preencha o nome do integrante.' } };
+      var mu = args.p_id ? mem.musicians.find(function (x) { return x.id === args.p_id; }) : null;
+      if (!mu) { mu = { id: newId(), band_id: args.p_band_id, name: nm, created_at: now }; mem.musicians.push(mu); }
+      mu.name = nm; persist('musicians', mu);
+      mem.musician_instruments.filter(function (x) { return x.musician_id === mu.id; }).forEach(function (x) { removeRow('musician_instruments', x); });
+      (args.p_instrument_ids || []).forEach(function (iid) { var l = { musician_id: mu.id, instrument_id: iid }; mem.musician_instruments.push(l); persist('musician_instruments', l); });
+      return { data: Object.assign(clone(mu), { instrument_ids: (args.p_instrument_ids || []).slice() }), error: null };
     }
     return { data: null, error: { message: 'Função não disponível no teste: ' + name } };
   }

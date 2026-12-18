@@ -430,6 +430,70 @@ padding-left:max(1.1rem,env(safe-area-inset-left));padding-right:max(1.1rem,env(
   .catlist{max-height:calc(100dvh - 20rem);min-height:16rem;}
 }
 
+/* ============================================================
+   INTEGRANTES, INSTRUMENTOS E ESCALAÇÃO DO SHOW (2.4.0)
+   ============================================================ */
+.bandsettings{display:flex;flex-direction:column;gap:2rem;}
+@media(min-width:900px){.bandsettings{flex-direction:row;align-items:flex-start;gap:2.5rem;}
+  .bandsettings > *{flex:1;min-width:0;}}
+.sectiontitle{display:flex;align-items:center;gap:.45rem;font-size:1.1rem;margin:0;}
+.sectiontitle svg{width:1.1rem;height:1.1rem;color:var(--accent-2);}
+.panehead h3 svg{width:1rem;height:1rem;vertical-align:-2px;color:var(--accent-2);}
+.rosterlist{display:flex;flex-direction:column;gap:.45rem;}
+.rosterrow{display:flex;align-items:center;gap:.7rem;background:var(--bg-elev);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:.6rem .75rem;}
+.rosterrow .rinfo{flex:1;min-width:0;}
+.rosterrow .rname{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.rosterrow .rchips{display:flex;flex-wrap:wrap;gap:.3rem;margin-top:.3rem;}
+.rosterrow .rowactions{align-self:center;}
+.empty.slim{padding:1.4rem 1rem;border:1px dashed var(--border);border-radius:var(--radius-sm);}
+.empty.slim svg{width:1.8rem;height:1.8rem;}
+.instlist{display:flex;flex-wrap:wrap;gap:.4rem;margin-bottom:.7rem;}
+.instchip{display:inline-flex;align-items:stretch;border:1px solid var(--border);border-radius:999px;
+  background:var(--surface);overflow:hidden;}
+.instchip button{font:inherit;background:transparent;border:0;color:inherit;cursor:pointer;}
+.instchip .instname{font-size:.85rem;padding:.35rem .3rem .35rem .75rem;}
+.instchip .instname:hover{color:var(--accent);}
+.instchip .instdel{display:flex;align-items:center;padding:0 .55rem 0 .3rem;color:var(--ink-faint);}
+.instchip .instdel:hover{color:var(--danger);}
+.instchip .instdel svg{width:.85rem;height:.85rem;}
+.addinst{display:flex;gap:.5rem;}
+.addinst input{flex:1;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:.55rem .7rem;color:var(--ink);font:inherit;font-size:.92rem;}
+.instchecks{display:grid;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));gap:.4rem;}
+.instchecks .checkrow{align-items:center;padding:.5rem .65rem;}
+.lineuppane{margin:0 0 1.2rem;background:var(--bg-elev);border:1px solid var(--border);border-radius:var(--radius);
+  padding:.9rem 1rem;}
+.lineupbtns{display:flex;gap:.5rem;flex-wrap:wrap;justify-content:flex-end;}
+.lineuplist{display:grid;grid-template-columns:repeat(auto-fill,minmax(19rem,1fr));gap:.45rem .8rem;}
+.lineuprow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:.4rem;align-items:center;}
+.lineuprow select{width:100%;min-width:0;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:.5rem .55rem;color:var(--ink);font:inherit;font-size:.88rem;}
+.lineuprow select:first-child{font-weight:600;}
+.lineuprow.tbd select:nth-child(2){border-style:dashed;color:var(--ink-faint);}
+.lineupwarn{grid-column:1/-1;display:flex;gap:.35rem;align-items:center;font-size:.74rem;color:var(--warn);margin-top:-.15rem;}
+.lineupwarn svg{width:.85rem;height:.85rem;flex:none;}
+.rostersection .hint,.lineuppane .hint{font-size:.78rem;color:var(--ink-faint);margin-top:.45rem;}
+.lineuplist{align-items:start;}
+@media (max-width:600px){
+  .lineuppane{padding:.8rem .75rem;}
+  .lineuppane .panehead{flex-wrap:wrap;gap:.5rem;}
+  .lineupbtns{width:100%;}
+  .lineupbtns .btn{flex:1;justify-content:center;}
+  .lineuplist{grid-template-columns:1fr;gap:.55rem;}
+  .lineuprow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"inst del" "mus del" "warn warn";
+    padding-bottom:.55rem;border-bottom:1px solid var(--border);}
+  .lineuprow:last-child{border-bottom:0;padding-bottom:0;}
+  .lineuprow select{font-size:16px;}
+  .lineuprow select:first-child{grid-area:inst;}
+  .lineuprow select:nth-child(2){grid-area:mus;}
+  .lineuprow .iconbtn{grid-area:del;align-self:center;}
+  .lineupwarn{grid-area:warn;margin-top:0;}
+  .rosterrow .rowactions{grid-column:auto;border-top:0;padding-top:0;margin-top:0;}
+  .addinst input{font-size:16px;}
+  .rostersection .panehead .btn{min-height:2.75rem;}
+}
+
 /* Impressão: só o conteúdo */
 @media print{
   .topbar,.toolbar,.tabs,.summarybar,.rowactions,.setctrls,.toastwrap{display:none !important;}

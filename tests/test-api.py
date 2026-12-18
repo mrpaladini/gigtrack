@@ -331,6 +331,77 @@ def main():
     codes = [bf.call('auth/login', {'email': 'ninguem-%s@teste.local' % tag, 'password': 'x'})[0] for _ in range(9)]
     check('login bloqueado após várias tentativas erradas', codes[-1] == 429, codes)
 
+    # --- integrantes, instrumentos e escalação do show (2.4)
+    F = lambda col, val: [{'col': col, 'op': 'eq', 'val': val}]
+    st, n, err = a.rpc('add_default_instruments', p_band_id=band_id)
+    check('instrumentos comuns criados', st == 200 and n == 9, (n, err))
+    st, n, err = a.rpc('add_default_instruments', p_band_id=band_id)
+    check('instrumentos comuns não duplicam', st == 200 and n == 0, (n, err))
+    st, insts, err = a.db('instruments', filters=F('band_id', band_id), order=[{'col': 'name', 'asc': True}])
+    byname = {i['name']: i['id'] for i in (insts or [])}
+    check('lista instrumentos da banda', st == 200 and 'Guitarra base' in byname and 'Guitarra solo' in byname, (insts, err))
+    st, data, err = a.db('instruments', 'insert', values={'band_id': band_id, 'name': '  Gaita   de  boca '}, returning=True, select='*')
+    check('cria instrumento (espaços normalizados)', st == 200 and data[0]['name'] == 'Gaita de boca', (data, err))
+    gaita = data[0]['id'] if data else None
+    st, data, err = a.db('instruments', 'insert', values={'band_id': band_id, 'name': 'guitarra BASE'})
+    check('instrumento com nome repetido é recusado', st == 400 and err['code'] == 'duplicado', err)
+    st, data, err = a.db('instruments', 'update', values={'name': 'Voz'}, filters=F('id', gaita))
+    check('renomear para nome já usado é recusado', st == 400 and err['code'] == 'duplicado', err)
+    st, data, err = a.db('instruments', 'update', values={'name': 'Gaita'}, filters=F('id', gaita), returning=True, select='*')
+    check('renomeia instrumento', st == 200 and data[0]['name'] == 'Gaita', (data, err))
+    st, data, err = outsider.db('instruments', 'insert', values={'band_id': band_id, 'name': 'Intruso'})
+    check('estranho não cria instrumento na banda', st == 403, err)
+    st, data, err = outsider.db('instruments', filters=F('band_id', band_id))
+    check('estranho não vê os instrumentos', st == 200 and data == [], data)
+
+    st, marcio, err = a.rpc('save_musician', p_band_id=band_id, p_name='Marcio', p_instrument_ids=[byname['Guitarra base'], byname['Violão']])
+    check('cadastra integrante com instrumentos', st == 200 and marcio and sorted(marcio['instrument_ids']) == sorted([byname['Guitarra base'], byname['Violão']]), (marcio, err))
+    st, bruno, err = a.rpc('save_musician', p_band_id=band_id, p_name='Bruno', p_instrument_ids=[byname['Guitarra solo']])
+    check('cadastra outro integrante', st == 200 and bruno['name'] == 'Bruno', err)
+    st, data, err = a.rpc('save_musician', p_band_id=band_id, p_id=marcio['id'], p_name='Marcio S.', p_instrument_ids=[byname['Guitarra base']])
+    check('edita integrante e troca os instrumentos', st == 200 and data['name'] == 'Marcio S.' and data['instrument_ids'] == [byname['Guitarra base']], (data, err))
+    st, data, err = a.rpc('save_musician', p_band_id=band_id, p_name='  ', p_instrument_ids=[])
+    check('integrante sem nome é recusado', st == 400, err)
+    st, ob, err = outsider.rpc('create_band', p_name='Banda do estranho ' + tag)
+    st, oi, err = outsider.db('instruments', 'insert', values={'band_id': ob['id'], 'name': 'Tuba'}, returning=True, select='*')
+    tuba = oi[0]['id']
+    st, data, err = a.rpc('save_musician', p_band_id=band_id, p_name='Zé', p_instrument_ids=[tuba])
+    check('integrante não recebe instrumento de outra banda', st == 403, err)
+    st, data, err = outsider.rpc('save_musician', p_band_id=band_id, p_name='Intruso', p_instrument_ids=[])
+    check('estranho não cadastra integrante na banda', st == 403, err)
+    st, data, err = a.db('musicians', 'insert', values={'band_id': band_id, 'name': 'direto'})
+    check('integrante só entra pela função save_musician', st == 403, err)
+    st, links, err = a.db('musician_instruments', select='musician_id,instrument_id')
+    check('lista quem toca o quê', st == 200 and {'musician_id': bruno['id'], 'instrument_id': byname['Guitarra solo']} in links, (links, err))
+    st, data, err = outsider.db('musician_instruments')
+    check('estranho não vê quem toca o quê', st == 200 and data == [], data)
+
+    st, data, err = a.db('show_lineup', 'insert', values=[
+        {'show_id': show_id, 'instrument_id': byname['Guitarra base'], 'musician_id': marcio['id'], 'position': 0},
+        {'show_id': show_id, 'instrument_id': byname['Guitarra solo'], 'musician_id': bruno['id'], 'position': 1},
+        {'show_id': show_id, 'instrument_id': byname['Voz'], 'musician_id': None, 'position': 2}])
+    check('monta a escalação do show (com função a definir)', st == 200, err)
+    st, lineup, err = a.db('show_lineup', filters=F('show_id', show_id), order=[{'col': 'position', 'asc': True}])
+    check('lê a escalação na ordem', st == 200 and [r['musician_id'] for r in lineup] == [marcio['id'], bruno['id'], None], (lineup, err))
+    voz_row = lineup[2]['id']
+    st, data, err = a.db('show_lineup', 'update', values={'musician_id': bruno['id']}, filters=F('id', voz_row), returning=True, select='*')
+    check('escala alguém na função a definir', st == 200 and data[0]['musician_id'] == bruno['id'], (data, err))
+    st, data, err = a.db('show_lineup', 'update', values={'instrument_id': tuba}, filters=F('id', voz_row))
+    check('escalação não aceita instrumento de outra banda', st == 403, err)
+    st, data, err = a.db('show_lineup', 'insert', values={'show_id': show_id, 'instrument_id': byname['Baixo'], 'musician_id': None, 'position': 3})
+    check('insere função sem integrante', st == 200, err)
+    st, data, err = outsider.db('show_lineup', 'insert', values={'show_id': show_id, 'instrument_id': tuba, 'musician_id': None})
+    check('estranho não mexe na escalação', st == 403, err)
+    st, data, err = outsider.db('show_lineup', filters=F('show_id', show_id))
+    check('estranho não vê a escalação', st == 200 and data == [], data)
+    st, data, err = a.db('musicians', 'delete', filters=F('id', bruno['id']))
+    st2, lineup, _ = a.db('show_lineup', filters=F('show_id', show_id), order=[{'col': 'position', 'asc': True}])
+    check('excluir integrante deixa a função "a definir"', st == 200 and len(lineup) == 4 and lineup[1]['musician_id'] is None, (err, lineup))
+    st, data, err = a.db('instruments', 'delete', filters=F('id', byname['Baixo']))
+    st2, lineup, _ = a.db('show_lineup', filters=F('show_id', show_id))
+    check('excluir instrumento tira da escalação', st == 200 and len(lineup) == 3, lineup)
+    st, data, err = outsider.db('bands', 'delete', filters=F('id', ob['id']))
+
     # --- membros e exclusão
     st, data, err = outsider.db('band_members', 'delete', filters=[{'col': 'band_id', 'op': 'eq', 'val': band_id}, {'col': 'user_id', 'op': 'eq', 'val': uid_a}])
     st2, data2, _ = a.db('band_members', filters=[{'col': 'band_id', 'op': 'eq', 'val': band_id}])

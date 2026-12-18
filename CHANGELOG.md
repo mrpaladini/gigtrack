@@ -1,5 +1,44 @@
 # Mudanças
 
+## 2.4.0 — 18/12/2026 · Integrantes, instrumentos e escalação do show
+
+**Correção — o cadastro de música "fechava sozinho"** e perdia o que tinha sido digitado. Eram três causas:
+- Tocar ou soltar o dedo fora da janela fechava o formulário. No celular isso acontece sem querer
+  (o teclado some e a tela muda de tamanho; ou selecionar texto e soltar fora). Agora os formulários
+  só fecham pelo **X** ou **Cancelar**.
+- O **Enter/"Ir"** do teclado do celular salvava e fechava a música no meio do preenchimento (bastava
+  o nome). Agora ele passa para o próximo campo; salvar é só pelo botão **Salvar**.
+- Ao trocar de app (copiar o link do Cifra Club, escolher um arquivo) o celular pode recarregar a
+  página. O que está sendo digitado fica guardado como **rascunho** e o cadastro reabre preenchido
+  (música, show e integrante). O rascunho some ao salvar ou cancelar. O arquivo anexo precisa ser
+  escolhido de novo.
+- O foco não pula mais para o primeiro campo a cada "Salvando…", e no celular o teclado não abre
+  sozinho ao abrir um formulário.
+
+**Novo — aba Banda:**
+- **Integrantes**: nome e o que cada um toca (pode ser mais de um instrumento). Não precisam ter conta
+  no GigTrack.
+- **Instrumentos** da banda (ou funções: Voz, Guitarra base, Guitarra solo…). Botão "Adicionar os mais
+  comuns", renomear tocando no nome, excluir. Não deixa nome repetido. Dá para criar um instrumento
+  novo direto no cadastro do integrante.
+- A lista "Integrantes com acesso" virou **Contas com acesso ao GigTrack** (quem pode editar).
+
+**Novo — escalação do show** (quem faz o quê, ex.: Marcio → guitarra base, Bruno → guitarra solo):
+- No show, a caixa **Escalação do show**: uma linha por função, com o instrumento e o integrante.
+  Na lista de integrantes, quem tem aquele instrumento no cadastro aparece primeiro ("Tocam
+  Guitarra solo"); dá para escolher outro só naquele show (aparece um aviso) ou deixar "a definir".
+- Show novo já nasce com a **formação da banda** (cada integrante no instrumento dele). Botão
+  "Usar a formação da banda" quando a escalação está vazia.
+- A escalação sai no **PDF do setlist**, logo abaixo da data.
+- Excluir um integrante deixa a função dele "a definir" nos shows; excluir um instrumento tira as
+  linhas dele da escalação.
+
+- Carregar a banda ficou mais rápido (setlists dos shows carregados em paralelo).
+- Banco: `database/migrations/005_integrantes_instrumentos.sql` (`instruments`, `musicians`,
+  `musician_instruments`, `show_lineup`). Funções novas: `save_musician`, `add_default_instruments`.
+- Testes: 27 casos novos na API (acesso entre bandas, nomes repetidos, escalação) e o fluxo
+  completo de integrantes/escalação/rascunho nos 5 tamanhos de tela.
+
 ## 2.3.0 — 18/12/2026 · Comentário por música no setlist
 
 - No show, cada música do setlist ganha o campo **Comentário para o vocalista** (ex.: "Neste momento

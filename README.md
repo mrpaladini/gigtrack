@@ -4,7 +4,8 @@
 
 O GigTrack organiza o que a banda toca: catálogo de músicas (tom, duração, links do YouTube,
 Spotify e Cifra Club, arquivo de partitura), cifras com troca de tom, shows com setlist ordenado, tempo total de
-show e PDF pronto para colar no palco. Cada integrante tem a própria conta; o dono da banda convida
+show e PDF pronto para colar no palco, integrantes e instrumentos da banda e a escalação de cada show
+(quem toca o quê). Cada integrante tem a própria conta; o dono da banda convida
 os outros com um código.
 
 Músicas podem ser **copiadas entre bandas** e marcadas como **públicas**, para outros usuários

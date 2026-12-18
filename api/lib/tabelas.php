@@ -77,6 +77,35 @@ function table_specs(): array
             'notnull' => ['position' => 0],
             'embeds' => ['songs' => ['table' => 'songs', 'local' => 'song_id', 'remote' => 'id']],
         ],
+        // Integrantes, instrumentos e escalação do show (2.4)
+        'instruments' => [
+            'pk' => ['id'],
+            'cols' => ['id' => T_UUID, 'band_id' => T_UUID, 'name' => T_STR, 'created_at' => T_DT],
+            'insert' => ['band_id', 'name'],
+            'update' => ['name'],
+            'required' => ['name'],
+        ],
+        'musicians' => [
+            'pk' => ['id'],
+            'cols' => ['id' => T_UUID, 'band_id' => T_UUID, 'name' => T_STR, 'created_at' => T_DT],
+            'insert' => null,  // use rpc save_musician (grava o integrante e os instrumentos juntos)
+            'update' => null,
+            'required' => ['name'],
+        ],
+        'musician_instruments' => [
+            'pk' => ['musician_id', 'instrument_id'],
+            'cols' => ['musician_id' => T_UUID, 'instrument_id' => T_UUID],
+            'insert' => null,  // use rpc save_musician
+            'update' => null,
+        ],
+        'show_lineup' => [
+            'pk' => ['id'],
+            'cols' => ['id' => T_UUID, 'show_id' => T_UUID, 'instrument_id' => T_UUID, 'musician_id' => T_UUID,
+                'position' => T_INT, 'created_at' => T_DT],
+            'insert' => ['show_id', 'instrument_id', 'musician_id', 'position'],
+            'update' => ['instrument_id', 'musician_id', 'position'],
+            'notnull' => ['position' => 0],
+        ],
     ];
     return $specs;
 }
@@ -103,9 +132,14 @@ function table_scope(string $table, string $op, string $me): array
             return ["t.band_id IN ($myBands)", [$me]];
         case 'songs':
         case 'shows':
+        case 'instruments':
+        case 'musicians':
             return ["t.band_id IN ($myBands)", [$me]];
         case 'show_songs':
+        case 'show_lineup':
             return ['t.show_id IN (SELECT s.id FROM shows s JOIN band_members m ON m.band_id = s.band_id WHERE m.user_id = ?)', [$me]];
+        case 'musician_instruments':
+            return ['t.musician_id IN (SELECT mu.id FROM musicians mu JOIN band_members m ON m.band_id = mu.band_id WHERE m.user_id = ?)', [$me]];
     }
     throw new ApiError('Tabela desconhecida.', 400, 'tabela_invalida');
 }
@@ -387,10 +421,52 @@ function clean_values(string $table, $values, array $allowed, bool $isInsert, st
         }
         $out['note'] = $note === '' ? null : $note;
     }
+    if ($table === 'instruments' && array_key_exists('name', $out)) {
+        $out['name'] = clean_short_name((string)$out['name'], 80, 'instrumento');
+    }
     if ($table === 'profiles' && array_key_exists('must_change_password', $out) && $out['must_change_password']) {
         throw new ApiError('Operação não permitida.', 403, 'proibido');
     }
     return $out;
+}
+
+/** Nome curto (instrumento, integrante): espaços normalizados, obrigatório e com tamanho máximo. */
+function clean_short_name(string $name, int $max, string $what): string
+{
+    $name = trim((string)preg_replace('/\s+/u', ' ', $name));
+    if ($name === '') {
+        throw new ApiError('Preencha o nome do ' . $what . '.', 400, 'campo_obrigatorio');
+    }
+    if (mb_strlen($name) > $max) {
+        throw new ApiError('Nome do ' . $what . ' muito longo (máximo ' . $max . ' caracteres).', 400, 'valor_invalido');
+    }
+    return $name;
+}
+
+/** Não deixa a banda ter dois instrumentos com o mesmo nome (sem diferenciar maiúsculas/acentos). */
+function check_instrument_name_free(string $bandId, string $name, ?string $exceptId = null): void
+{
+    $dup = q_val('SELECT id FROM instruments WHERE band_id = ? AND name = ?' . ($exceptId ? ' AND id <> ?' : ''),
+        $exceptId ? [$bandId, $name, $exceptId] : [$bandId, $name]);
+    if ($dup) {
+        throw new ApiError('Já existe o instrumento "' . $name . '" nesta banda.', 400, 'duplicado');
+    }
+}
+
+/**
+ * Escalação do show: o instrumento e o integrante precisam ser da mesma banda do show
+ * (o integrante pode ficar vazio = "a definir").
+ */
+function check_lineup_refs(string $bandId, array $row): void
+{
+    if (array_key_exists('instrument_id', $row)) {
+        if (!$row['instrument_id'] || !q_val('SELECT 1 FROM instruments WHERE id = ? AND band_id = ?', [$row['instrument_id'], $bandId])) {
+            throw new ApiError('Instrumento de outra banda.', 403, 'proibido');
+        }
+    }
+    if (!empty($row['musician_id']) && !q_val('SELECT 1 FROM musicians WHERE id = ? AND band_id = ?', [$row['musician_id'], $bandId])) {
+        throw new ApiError('Integrante de outra banda.', 403, 'proibido');
+    }
 }
 
 /** Arquivos anexados precisam ficar na pasta da própria banda. */
@@ -419,10 +495,24 @@ function run_insert(string $table, $values, array $select, bool $returning, stri
         foreach ($list as $values) {
             $row = clean_values($table, $values, $spec['insert'], true, $me);
             $row['id'] = uuid4();
-            if ($table === 'songs' || $table === 'shows') {
+            if ($table === 'songs' || $table === 'shows' || $table === 'instruments') {
                 if (empty($row['band_id']) || !is_band_member($row['band_id'], $me)) {
                     throw new ApiError('Você não participa dessa banda.', 403, 'proibido');
                 }
+            }
+            if ($table === 'instruments') {
+                check_instrument_name_free($row['band_id'], $row['name']);
+            }
+            if ($table === 'show_lineup') {
+                $bandId = q_val('SELECT s.band_id FROM shows s JOIN band_members m ON m.band_id = s.band_id WHERE s.id = ? AND m.user_id = ?',
+                    [$row['show_id'] ?? '', $me]);
+                if (!$bandId) {
+                    throw new ApiError('Show de outra banda.', 403, 'proibido');
+                }
+                if (!array_key_exists('instrument_id', $row)) {
+                    throw new ApiError('Escolha o instrumento.', 400, 'campo_obrigatorio');
+                }
+                check_lineup_refs((string)$bandId, $row);
             }
             if ($table === 'songs') {
                 $row['created_by'] = $me;
@@ -497,6 +587,13 @@ function run_update(string $table, $values, array $filters, array $select, bool 
             }
             if ($table === 'bands') {
                 check_file_path($row['logo_path'] ?? null, $key['id']);
+            }
+            if ($table === 'instruments' && array_key_exists('name', $row)) {
+                check_instrument_name_free($key['band_id'], $row['name'], $key['id']);
+            }
+            if ($table === 'show_lineup') {
+                $bandId = q_val('SELECT s.band_id FROM show_lineup l JOIN shows s ON s.id = l.show_id WHERE l.id = ?', [$key['id']]);
+                check_lineup_refs((string)$bandId, $row);
             }
             [$kw, $kp] = key_where($spec['pk'], $key);
             $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($row)));
