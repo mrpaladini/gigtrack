@@ -438,7 +438,7 @@ function renderBandTab(band){
 function renderShowEditor(band, show){
   var catalog = bandSongs(band.id);
   var setRows = cache.showSongs[show.id] || [];
-  var setSongs = setRows.map(function(r){ return Object.assign({_rowId:r.id}, r.songs); });
+  var setSongs = setRows.map(function(r){ return Object.assign({_rowId:r.id, _note:r.note||''}, r.songs); });
   var totalSec = setSongs.reduce(function(a,sg){ return a + (sg.duration_sec||0); }, 0);
   var q = (ui.search||'').toLowerCase();
   var usedIds = setRows.map(function(r){ return r.song_id; });
@@ -477,7 +477,11 @@ function renderShowEditor(band, show){
       '<button class="iconbtn" data-action="set-move-up" data-idx="'+idx+'" aria-label="Mover para cima" '+(idx===0?'disabled':'')+'>'+icon('up')+'</button>' +
       '<button class="iconbtn" data-action="set-move-down" data-idx="'+idx+'" aria-label="Mover para baixo" '+(idx===setSongs.length-1?'disabled':'')+'>'+icon('down')+'</button>' +
       '<button class="iconbtn btn-danger" data-action="set-remove" data-rowid="'+sg._rowId+'" aria-label="Remover do setlist">'+icon('close')+'</button>' +
-      '</div></div></div>';
+      '</div></div>' +
+      '<div class="setnote'+(sg._note?' has-note':'')+'">'+icon('edit')+
+      '<input type="text" maxlength="300" data-action="set-note" data-rowid="'+sg._rowId+'" data-show="'+show.id+'" value="'+escapeHtml(sg._note)+'"' +
+      ' placeholder="Comentário para o vocalista (ex.: cumprimentar o público)" aria-label="Comentário da música '+(idx+1)+' para o vocalista"></div>' +
+      '</div>';
   }).join('') || '<div class="empty" style="padding:1.5rem 1rem;">'+icon('music')+'<p>Adicione músicas do catálogo ao lado.</p></div>';
 
   return head + '<div class="editorwrap">' +
@@ -485,6 +489,7 @@ function renderShowEditor(band, show){
     '<div class="search" style="margin-bottom:.6rem;">'+icon('search')+'<input type="text" placeholder="Buscar" value="'+escapeHtml(ui.search||'')+'" data-action="search" aria-label="Buscar no catálogo"></div>' +
     '<div class="catlist">' + availRows + '</div></div>' +
     '<div class="pane"><div class="panehead"><h3>Ordem do setlist</h3></div>' +
+    (setSongs.length ? '<p class="hint setnote-hint">Os comentários saem em <strong>negrito vermelho</strong> no PDF, para o vocalista ver no palco.</p>' : '') +
     '<div class="setlist">' + rowsHtml + '</div></div>' +
     '</div>' +
     '<div class="summarybar"><div><div class="sb-label">Faixas</div><div class="sb-value">'+setSongs.length+'</div></div>' +
@@ -642,7 +647,7 @@ async function loadBandData(bandId){
 }
 
 async function loadShowSongs(showId){
-  var { data, error } = await sb.from('show_songs').select('id,position,song_id,songs(*)').eq('show_id', showId).order('position');
+  var { data, error } = await sb.from('show_songs').select('id,position,song_id,note,songs(*)').eq('show_id', showId).order('position');
   if(error){ toast('Erro ao carregar setlist: '+errMsg(error), true); return; }
   cache.showSongs[showId] = data || [];
 }
@@ -964,6 +969,20 @@ async function removeFromSetlist(rowId, showId){
   render();
 }
 
+async function saveSetlistNote(input){
+  var rowId = input.getAttribute('data-rowid'), showId = input.getAttribute('data-show');
+  var row = (cache.showSongs[showId]||[]).find(function(r){ return r.id===rowId; });
+  if(!row) return;
+  var note = input.value.replace(/\s+/g,' ').trim();
+  if(note === (row.note||'')) return;
+  var { error } = await sb.from('show_songs').update({ note: note || null }).eq('id', rowId);
+  if(error){ toast('Não consegui salvar o comentário: '+errMsg(error), true); return; }
+  row.note = note || null;
+  var box = input.closest('.setnote');
+  if(box) box.classList.toggle('has-note', !!note);
+  toast(note ? 'Comentário salvo.' : 'Comentário removido.');
+}
+
 async function moveSetlistItem(showId, idx, dir){
   var rows = (cache.showSongs[showId]||[]).slice();
   var j = idx + dir;
@@ -1030,7 +1049,7 @@ function exportSetlistPdf(showId){
   if(!show) return;
   var band = cache.bands.find(function(b){ return b.id===show.band_id; });
   var rows = cache.showSongs[showId] || [];
-  var songs = rows.map(function(r){ return r.songs; }).filter(Boolean);
+  var songs = rows.filter(function(r){ return r.songs; }).map(function(r){ return Object.assign({_note:r.note||''}, r.songs); });
   if(typeof window.jspdf === 'undefined'){
     toast('Não consegui carregar o gerador de PDF.', true);
     return;
@@ -1053,9 +1072,15 @@ function exportSetlistPdf(showId){
   y += 22;
 
   var totalSec = songs.reduce(function(a,sg){ return a+(sg.duration_sec||0); }, 0);
-  var rowH = 26;
+  var noteW = pageW - marginX*2 - 34, noteLineH = 15;
   songs.forEach(function(sg, idx){
-    if(y > 760){ doc.addPage(); y = 54; }
+    // Comentário para o vocalista: negrito, vermelho e maior, logo abaixo da música
+    doc.setFont('helvetica','bold'); doc.setFontSize(13);
+    var noteLines = sg._note ? doc.splitTextToSize('» ' + sg._note.toUpperCase(), noteW) : [];
+    var hasSub = !!(sg.artist || sg.song_key);
+    var noteTop = hasSub ? 30 : 18;
+    var blockH = noteLines.length ? noteTop + (noteLines.length-1)*noteLineH + 7 : (hasSub ? 19 : 8);
+    if(y > 760 || y + blockH > 800){ doc.addPage(); y = 54; }
     doc.setFont('helvetica','bold'); doc.setFontSize(13);
     doc.text(String(idx+1).padStart(2,'0'), marginX, y);
     doc.text(sg.name || '', marginX+34, y);
@@ -1065,8 +1090,14 @@ function exportSetlistPdf(showId){
     doc.setTextColor(0);
     doc.setFont('courier','normal'); doc.setFontSize(11);
     doc.text(fmtDuration(sg.duration_sec), pageW-marginX-34, y, {align:'left'});
-    doc.setDrawColor(225); doc.line(marginX, y+18, pageW-marginX, y+18);
-    y += rowH;
+    if(noteLines.length){
+      doc.setFont('helvetica','bold'); doc.setFontSize(13); doc.setTextColor(200,0,0);
+      doc.text(noteLines, marginX+34, y+noteTop, { lineHeightFactor: noteLineH/13 });
+      doc.setTextColor(0);
+    }
+    var sepY = noteLines.length ? y + noteTop + (noteLines.length-1)*noteLineH + 7 : y + (hasSub ? 19 : 8);
+    doc.setDrawColor(225); doc.line(marginX, sepY, pageW-marginX, sepY);
+    y = sepY + 17;
   });
 
   y += 10;
@@ -1504,6 +1535,10 @@ document.addEventListener('input', function(e){
   }
 });
 
+document.addEventListener('keydown', function(e){
+  if(e.key==='Enter' && e.target.matches && e.target.matches('[data-action="set-note"]')){ e.preventDefault(); e.target.blur(); }
+});
+
 document.addEventListener('submit', function(e){
   var form = e.target.closest('#auth-form, #modal-form, #pw-form');
   if(!form) return;
@@ -1549,6 +1584,7 @@ document.addEventListener('input', function(e){
 });
 
 document.addEventListener('change', function(e){
+  if(e.target.matches && e.target.matches('[data-action="set-note"]')){ saveSetlistNote(e.target); return; }
   if(e.target.id==='f-band-logo'){
     var f = e.target.files && e.target.files[0];
     if(!f) return;

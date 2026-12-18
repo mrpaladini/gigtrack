@@ -71,9 +71,9 @@ function table_specs(): array
         ],
         'show_songs' => [
             'pk' => ['id'],
-            'cols' => ['id' => T_UUID, 'show_id' => T_UUID, 'song_id' => T_UUID, 'position' => T_INT],
-            'insert' => ['show_id', 'song_id', 'position'],
-            'update' => ['position'],
+            'cols' => ['id' => T_UUID, 'show_id' => T_UUID, 'song_id' => T_UUID, 'position' => T_INT, 'note' => T_STR],
+            'insert' => ['show_id', 'song_id', 'position', 'note'],
+            'update' => ['position', 'note'],
             'notnull' => ['position' => 0],
             'embeds' => ['songs' => ['table' => 'songs', 'local' => 'song_id', 'remote' => 'id']],
         ],
@@ -380,6 +380,13 @@ function clean_values(string $table, $values, array $allowed, bool $isInsert, st
         }
     }
     // regras específicas
+    if ($table === 'show_songs' && array_key_exists('note', $out) && $out['note'] !== null) {
+        $note = trim(preg_replace('/\s+/u', ' ', (string)$out['note']));
+        if (mb_strlen($note) > 300) {
+            throw new ApiError('Comentário muito longo (máximo 300 caracteres).', 400, 'valor_invalido');
+        }
+        $out['note'] = $note === '' ? null : $note;
+    }
     if ($table === 'profiles' && array_key_exists('must_change_password', $out) && $out['must_change_password']) {
         throw new ApiError('Operação não permitida.', 403, 'proibido');
     }

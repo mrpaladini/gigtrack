@@ -1,5 +1,16 @@
 # Mudanças
 
+## 2.3.0 — 18/12/2026 · Comentário por música no setlist
+
+- No show, cada música do setlist ganha o campo **Comentário para o vocalista** (ex.: "Neste momento
+  cumprimentar o público", "Troca de guitarrista"). Salva ao sair do campo ou ao apertar Enter.
+- No **PDF do setlist** o comentário sai logo abaixo da música, em **negrito, vermelho e em
+  maiúsculas**, para ler de longe no palco. Comentários longos quebram em mais de uma linha.
+- O comentário é do show (a mesma música pode ter outro comentário em outro show) e acompanha a
+  música ao reordenar. Máximo de 300 caracteres.
+- PDF com um pouco mais de espaço entre as músicas.
+- Banco: `database/migrations/004_comentario_setlist.sql` (coluna `show_songs.note`).
+
 ## 2.2.0 — 17/12/2026 · Confirmação de e-mail libera a conta sozinha
 
 - Ao criar a conta, a pessoa recebe **"Confirme o seu e-mail"**. Clicou no link (vale 48 horas), a

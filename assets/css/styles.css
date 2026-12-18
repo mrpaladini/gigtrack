@@ -215,6 +215,14 @@ text-align:center;}
 white-space:nowrap;}
 .setrow .ss{font-size:.74rem;color:var(--ink-faint);}
 .setrow .sd{font-family:var(--font-mono);font-size:.78rem;color:var(--ink-soft);}
+.setnote{grid-column:2/-1;display:flex;align-items:center;gap:.4rem;margin-top:-.15rem;}
+.setnote svg{width:.85rem;height:.85rem;flex:none;color:var(--ink-faint);}
+.setnote input{flex:1;min-width:0;font:inherit;font-size:.8rem;padding:.35rem .5rem;
+background:transparent;color:var(--ink);border:1px dashed var(--border);border-radius:var(--radius-sm);}
+.setnote input:focus{outline:none;border-style:solid;border-color:var(--accent);}
+.setnote.has-note input{border-style:solid;border-color:#d32f2f;color:#e53935;font-weight:700;}
+.setnote.has-note svg{color:#e53935;}
+.setnote-hint{margin:-.3rem 0 .6rem;font-size:.75rem;}
 .setctrls{display:flex;gap:.15rem;}
 .setctrls button{width:1.7rem;height:1.7rem;}
 .setctrls button svg{width:.85rem;height:.85rem;}

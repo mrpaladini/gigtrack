@@ -202,8 +202,17 @@ def main():
     check('shows sem data vão para o fim', data and data[-1]['show_date'] is None, data)
     st, data, err = a.db('show_songs', 'insert', values={'show_id': show_id, 'song_id': song_id, 'position': 0})
     check('adiciona música ao setlist', st == 200, err)
-    st, data, err = a.db('show_songs', select='id,position,song_id,songs(*)', filters=[{'col': 'show_id', 'op': 'eq', 'val': show_id}], order=[{'col': 'position'}])
+    st, data, err = a.db('show_songs', select='id,position,song_id,note,songs(*)', filters=[{'col': 'show_id', 'op': 'eq', 'val': show_id}], order=[{'col': 'position'}])
     check('setlist traz a música embutida', st == 200 and data[0]['songs']['name'] == 'Música 1', (data, err))
+    row_id = data[0]['id']
+    st, _, err = a.db('show_songs', 'update', values={'note': '  Neste momento   cumprimentar o público '}, filters=[{'col': 'id', 'op': 'eq', 'val': row_id}])
+    st, data, err = a.db('show_songs', filters=[{'col': 'id', 'op': 'eq', 'val': row_id}])
+    check('comentário do setlist salvo (espaços limpos)', st == 200 and data[0]['note'] == 'Neste momento cumprimentar o público', (data, err))
+    st, _, err = a.db('show_songs', 'update', values={'note': 'x' * 301}, filters=[{'col': 'id', 'op': 'eq', 'val': row_id}])
+    check('comentário longo demais é recusado', st == 400, err)
+    st, _, err = a.db('show_songs', 'update', values={'note': '   '}, filters=[{'col': 'id', 'op': 'eq', 'val': row_id}])
+    st, data, err = a.db('show_songs', filters=[{'col': 'id', 'op': 'eq', 'val': row_id}])
+    check('comentário vazio vira nulo', data[0]['note'] is None, data)
     st, data, err = b.db('show_songs', select='id,position,song_id,songs(*)', filters=[{'col': 'show_id', 'op': 'eq', 'val': show_id}])
     check('B não vê o setlist de A', data == [], data)
 

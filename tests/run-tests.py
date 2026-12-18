@@ -146,6 +146,19 @@ def run_flow(browser, base, label, vp, touch):
         small = page.evaluate("""() => [...document.querySelectorAll('.setrow .iconbtn')]
             .map(b => b.getBoundingClientRect()).filter(r => r.width < 38 || r.height < 38).length""")
         check(f'[{label}] botões do setlist com ≥38px para o dedo', small == 0, f'{small} pequenos: ' + str(page.evaluate("() => [...document.querySelectorAll('.setrow .iconbtn')].slice(0,2).map(b => [b.getBoundingClientRect().width, getComputedStyle(b).width, b.closest('.setrow').getBoundingClientRect().width])")))
+    # comentário para o vocalista
+    note_in = page.locator('.setrow [data-action="set-note"]').first
+    note_in.fill('Neste momento cumprimentar o público')
+    note_in.press('Enter')
+    page.wait_for_function("document.querySelector('.setrow .setnote').classList.contains('has-note')")
+    page.locator('.setrow [data-action="set-note"]').nth(2).fill('Troca de guitarrista')
+    page.locator('.setrow [data-action="set-note"]').nth(2).press('Tab')
+    page.wait_for_timeout(300)
+    check(f'[{label}] comentários do setlist em vermelho', page.locator('.setnote.has-note').count() == 2)
+    page.locator('[data-action="set-move-up"]').nth(1).click()
+    page.wait_for_timeout(200)
+    check(f'[{label}] comentário acompanha a música ao reordenar',
+          page.locator('.setrow [data-action="set-note"]').nth(1).input_value() == 'Neste momento cumprimentar o público')
     icon_h = page.evaluate("() => document.querySelector('.showmeta svg').getBoundingClientRect().height")
     check(f'[{label}] ícone do cabeçalho do show em tamanho normal', icon_h <= 20, f'{icon_h}px')
     check(f'[{label}] editor do show sem rolagem lateral', overflow(page) <= 0, f'{overflow(page)}px')
@@ -158,6 +171,7 @@ def run_flow(browser, base, label, vp, touch):
     with page.expect_download(timeout=8000) as dl:
         page.click('[data-action="export-pdf"]')
     check(f'[{label}] PDF do setlist baixado', dl.value.suggested_filename.endswith('.pdf'), dl.value.suggested_filename)
+    dl.value.save_as(str(OUT / f'{label}-setlist.pdf'))
 
     # lista de shows
     page.click('[data-action="close-show"]')
